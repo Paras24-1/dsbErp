@@ -102,6 +102,19 @@ export default function ProductionPage() {
   const [receiveQtyInput, setReceiveQtyInput] = useState('');
   const [isSavingReceive, setIsSavingReceive] = useState(false);
 
+  // Manual Add Lot Modal
+  const [showAddLotModal, setShowAddLotModal] = useState(false);
+  const [newLotNo, setNewLotNo] = useState('');
+  const [newLotContractorId, setNewLotContractorId] = useState('C01');
+  const [newLotCode, setNewLotCode] = useState('34 AOBF HOODIE');
+  const [newLotGiven, setNewLotGiven] = useState('200');
+  const [newLotReceived, setNewLotReceived] = useState('0');
+  const [newLotRate, setNewLotRate] = useState('38');
+  const [newLotSize, setNewLotSize] = useState('L / XL');
+  const [newLotColour, setNewLotColour] = useState('BLACK / NAVY');
+  const [newLotFactory, setNewLotFactory] = useState('UNIT-A');
+  const [isSavingLot, setIsSavingLot] = useState(false);
+
   // Payment Modal
   const [showPayModal, setShowPayModal] = useState(false);
   const [selectedContractorForPay, setSelectedContractorForPay] = useState<ContractorStat | null>(null);
@@ -231,6 +244,73 @@ export default function ProductionPage() {
       }
     } finally {
       setIsSavingReceive(false);
+    }
+  };
+
+  const DESIGN_PRESETS: Array<{ code: string; rate: number; size: string }> = [
+    { code: '34 AOBF HOODIE', rate: 38, size: 'L / XL' },
+    { code: 'GV-30/34-AOBF', rate: 35, size: '30-34' },
+    { code: 'CH2-XXL-FOMA-ZIP', rate: 42, size: 'XXL' },
+    { code: 'BABY BHALU SUIT', rate: 40, size: '22 / 26' },
+    { code: 'GENTS TPU WINDCHEATER', rate: 52, size: 'M / L / XL' },
+    { code: 'LADIES FLEECE CARDIGAN', rate: 48, size: 'FREE SIZE' },
+    { code: '18-20-22 JACKET', rate: 45, size: '18-22' },
+  ];
+
+  const openAddLotModal = () => {
+    const maxLot = lots.reduce((max, l) => Math.max(max, Number(l.lot_no) || 0), 400);
+    setNewLotNo(String(maxLot + 1));
+    if (contractors.length > 0 && !contractors.some((c) => c.id === newLotContractorId)) {
+      setNewLotContractorId(contractors[0].id);
+    }
+    setNewLotReceived('0');
+    setShowAddLotModal(true);
+  };
+
+  const handleAddManualLot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const contractor = contractors.find((c) => c.id === newLotContractorId) || contractors[0];
+    const given = Math.max(1, Number(newLotGiven) || 0);
+    const recd = Math.min(given, Math.max(0, Number(newLotReceived) || 0));
+    const rate = Math.max(0, Number(newLotRate) || 0);
+    const lotNum = Number(newLotNo) || 417;
+
+    setIsSavingLot(true);
+    try {
+      const payload: LotRow = {
+        lot_no: lotNum,
+        date: new Date().toISOString().slice(0, 10),
+        code: newLotCode.trim() || 'CUSTOM-DESIGN',
+        master: 'HARINATH',
+        factory: newLotFactory,
+        size: newLotSize.trim() || 'L / XL',
+        weight: Number((given * 0.25).toFixed(1)),
+        given_qty: given,
+        received_qty: recd,
+        pieces: given,
+        colour: newLotColour.trim() || 'MIX',
+        worker_id: contractor?.id || 'C01',
+        worker_name: contractor?.name || 'Ramesh Job Works',
+        worker_hindi: contractor?.hindi_name || '',
+        challan_no: lotNum - 300,
+        stitching_rate: rate,
+        wage_earned: recd * rate,
+        status: recd >= given ? 'verified' : recd > 0 ? 'stitching' : 'cutting',
+      };
+
+      const res = await fetch('/api/production/lots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setShowAddLotModal(false);
+        showToast(`Lot #${lotNum} issued to ${payload.worker_name} (${given} pcs)!`);
+        await fetchData();
+      }
+    } finally {
+      setIsSavingLot(false);
     }
   };
 
@@ -456,18 +536,25 @@ export default function ProductionPage() {
               <h1 className="text-base font-bold text-slate-900">{currentPage.title}</h1>
               <p className="text-xs text-slate-500 mt-0.5">{currentPage.subtitle}</p>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: '#fffbeb', color: '#d97706', border: '1px solid #fde68a' }}>
+            <div className="flex items-center gap-2.5">
+              <div className="hidden sm:flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: '#fffbeb', color: '#d97706', border: '1px solid #fde68a' }}>
                 <Package className="w-3.5 h-3.5" />
                 {totalPendingPcs.toLocaleString('en-IN')} pcs with contractors
               </div>
               <button
+                onClick={openAddLotModal}
+                className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Issue New Lot
+              </button>
+              <button
                 onClick={fetchData}
-                className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition hover:bg-slate-50"
+                className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border transition hover:bg-slate-50"
                 style={{ borderColor: '#e5e7eb', color: '#6b7280' }}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Refresh
               </button>
             </div>
           </header>
@@ -1177,6 +1264,162 @@ export default function ProductionPage() {
                   ))}
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Issue New Manual Lot Modal */}
+        {showAddLotModal && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-lg rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Issue New Job-Work Lot</div>
+                  <div className="text-[11px] text-indigo-300">Fast manual entry — auto-tracks Given vs Received</div>
+                </div>
+                <button onClick={() => setShowAddLotModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <form onSubmit={handleAddManualLot} className="p-5 space-y-4">
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Lot #</label>
+                    <input
+                      type="number"
+                      required
+                      value={newLotNo}
+                      onChange={(e) => setNewLotNo(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Job-Work Contractor</label>
+                    <select
+                      value={newLotContractorId}
+                      onChange={(e) => setNewLotContractorId(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      {contractors.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.hindi_name})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Quick Design Presets */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Design / Style (Tap preset or type custom)</label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {DESIGN_PRESETS.map((p) => (
+                      <button
+                        type="button"
+                        key={p.code}
+                        onClick={() => {
+                          setNewLotCode(p.code);
+                          setNewLotRate(String(p.rate));
+                          setNewLotSize(p.size);
+                        }}
+                        className="text-[10px] font-bold px-2.5 py-1 rounded-lg border transition"
+                        style={{
+                          background: newLotCode === p.code ? '#eef2ff' : '#f8fafc',
+                          borderColor: newLotCode === p.code ? '#6366f1' : '#e5e7eb',
+                          color: newLotCode === p.code ? '#4f46e5' : '#475569',
+                        }}
+                      >
+                        {p.code} (₹{p.rate})
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    required
+                    value={newLotCode}
+                    onChange={(e) => setNewLotCode(e.target.value)}
+                    placeholder="e.g. 34 AOBF HOODIE"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Given Pcs</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={newLotGiven}
+                      onChange={(e) => setNewLotGiven(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-black rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Already Recd</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={Number(newLotGiven) || 9999}
+                      value={newLotReceived}
+                      onChange={(e) => setNewLotReceived(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Rate (₹/pc)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={newLotRate}
+                      onChange={(e) => setNewLotRate(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Size</label>
+                    <input value={newLotSize} onChange={(e) => setNewLotSize(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Colour</label>
+                    <input value={newLotColour} onChange={(e) => setNewLotColour(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Unit</label>
+                    <select value={newLotFactory} onChange={(e) => setNewLotFactory(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
+                      <option value="UNIT-A">UNIT-A</option>
+                      <option value="UNIT-B">UNIT-B</option>
+                      <option value="UNIT-C">UNIT-C</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Live Summary */}
+                <div className="p-3 rounded-xl bg-indigo-50 flex items-center justify-between text-xs">
+                  <span>
+                    Pending: <b className="text-amber-700">{Math.max(0, (Number(newLotGiven) || 0) - (Number(newLotReceived) || 0))} pcs</b>
+                  </span>
+                  <span>
+                    Total Contract Value: <b className="text-indigo-700">₹{((Number(newLotGiven) || 0) * (Number(newLotRate) || 0)).toLocaleString('en-IN')}</b>
+                  </span>
+                </div>
+
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowAddLotModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={isSavingLot} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    {isSavingLot ? 'Issuing…' : 'Issue Job-Work Lot'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
