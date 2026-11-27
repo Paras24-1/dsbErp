@@ -29,10 +29,11 @@ export async function POST(req: Request) {
     const sendReply = (reply: string, extra: Record<string, any> = {}) =>
       NextResponse.json({ success: true, response: reply, reply, ...extra });
 
-    // ── 1. Specific Worker / Tailor Query ──────────────────────────────────
+    // ── 1. Specific Job-Work Contractor Query ──────────────────────────────
     const matchedWorker = workers.find(
       (w: any) =>
         (w.name && q.includes(w.name.toLowerCase())) ||
+        (w.name && q.includes(w.name.split(' ')[0].toLowerCase())) ||
         (w.hindi_name && q.includes(w.hindi_name.toLowerCase()))
     );
 
@@ -42,7 +43,9 @@ export async function POST(req: Request) {
           l.worker_id === matchedWorker.id ||
           l.worker_name?.toUpperCase() === matchedWorker.name?.toUpperCase()
       );
-      const totalPieces = workerLots.reduce((acc: number, l: any) => acc + (Number(l.pieces) || 0), 0);
+      const totalGiven = workerLots.reduce((acc: number, l: any) => acc + (Number(l.given_qty ?? l.pieces) || 0), 0);
+      const totalReceived = workerLots.reduce((acc: number, l: any) => acc + (Number(l.received_qty ?? l.pieces) || 0), 0);
+      const totalPendingPcs = Math.max(0, totalGiven - totalReceived);
       const grossEarned = workerLots.reduce((acc: number, l: any) => acc + (Number(l.wage_earned) || 0), 0);
       const workerPayments = payments.filter(
         (p: any) => p.worker_id === matchedWorker.id || p.worker_name === matchedWorker.name
@@ -52,18 +55,25 @@ export async function POST(req: Request) {
 
       const lotLines = workerLots
         .slice(0, 8)
-        .map((l: any) => `• Lot #${l.lot_no} — ${l.code} (${l.pieces} pcs, ₹${l.wage_earned}) [${l.status || 'verified'}]`)
+        .map((l: any) => {
+          const g = Number(l.given_qty ?? l.pieces) || 0;
+          const r = Number(l.received_qty ?? l.pieces) || 0;
+          const p = Math.max(0, g - r);
+          return `• Lot #${l.lot_no} (${l.code}) — Given: ${g} | Recd: ${r} | Pending: ${p} pcs | Payable: ₹${l.wage_earned}`;
+        })
         .join('\n');
 
       const reply =
-        `🧵 Tailor Ledger: ${matchedWorker.name} (${matchedWorker.hindi_name || matchedWorker.role})\n\n` +
-        `• Total Lots: ${workerLots.length} lots (${totalPieces.toLocaleString('en-IN')} pcs)\n` +
-        `• Gross Wages Earned: ₹${grossEarned.toLocaleString('en-IN')}\n` +
-        `• Advances / Paid: ₹${totalPaid.toLocaleString('en-IN')}\n` +
-        `• Net Pending Balance: ₹${pendingBalance.toLocaleString('en-IN')}\n\n` +
-        (workerLots.length > 0 ? `Recent Lots:\n${lotLines}` : 'No lots assigned yet.');
+        `🏭 Job-Work Contractor: ${matchedWorker.name} (${matchedWorker.hindi_name || matchedWorker.role})\n\n` +
+        `• Pieces Given: ${totalGiven.toLocaleString('en-IN')} pcs (${workerLots.length} lots)\n` +
+        `• Pieces Received Back: ${totalReceived.toLocaleString('en-IN')} pcs\n` +
+        `• Pending with Contractor: ${totalPendingPcs.toLocaleString('en-IN')} pcs\n` +
+        `• Gross Payable (on Received): ₹${grossEarned.toLocaleString('en-IN')}\n` +
+        `• Paid / Advances: ₹${totalPaid.toLocaleString('en-IN')}\n` +
+        `• Net Payment Due: ₹${pendingBalance.toLocaleString('en-IN')}\n\n` +
+        (workerLots.length > 0 ? `Lots Breakdown:\n${lotLines}` : 'No lots issued yet.');
 
-      return sendReply(reply, { worker: matchedWorker, balance: pendingBalance });
+      return sendReply(reply, { worker: matchedWorker, balance: pendingBalance, pendingPcs: totalPendingPcs });
     }
 
     // ── 2. Specific Wholesale Party Query (Dispatch & Accounts) ─────────────

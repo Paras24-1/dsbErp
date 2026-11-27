@@ -21,23 +21,39 @@ export async function GET() {
     const lots = getData(lotsFilePath);
     const payments = getData(paymentsFilePath);
 
-    // Compute live wage balances per worker
+    // Compute live job-work quantities & payment balances per contractor
     const workerStats = workers.map((w: any) => {
-      const workerLots = lots.filter((l: any) => 
-        l.worker_id === w.id || l.worker_name?.toUpperCase() === w.name?.toUpperCase()
+      const workerLots = lots.filter(
+        (l: any) =>
+          l.worker_id === w.id || l.worker_name?.toUpperCase() === w.name?.toUpperCase()
       );
-      
-      const totalPieces = workerLots.reduce((acc: number, l: any) => acc + (Number(l.pieces) || 0), 0);
-      const grossEarned = workerLots.reduce((acc: number, l: any) => acc + (Number(l.wage_earned) || 0), 0);
-      
-      const workerPayments = payments.filter((p: any) => p.worker_id === w.id || p.worker_name === w.name);
+
+      const totalGiven = workerLots.reduce(
+        (acc: number, l: any) => acc + (Number(l.given_qty ?? l.pieces) || 0),
+        0
+      );
+      const totalReceived = workerLots.reduce(
+        (acc: number, l: any) => acc + (Number(l.received_qty ?? l.pieces) || 0),
+        0
+      );
+      const totalPendingPcs = Math.max(0, totalGiven - totalReceived);
+      const grossEarned = workerLots.reduce(
+        (acc: number, l: any) => acc + (Number(l.wage_earned) || 0),
+        0
+      );
+
+      const workerPayments = payments.filter(
+        (p: any) => p.worker_id === w.id || p.worker_name === w.name
+      );
       const totalPaid = workerPayments.reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
-      
       const pendingBalance = grossEarned - totalPaid;
 
       return {
         ...w,
-        total_pieces: totalPieces,
+        total_pieces: totalGiven,
+        total_given: totalGiven,
+        total_received: totalReceived,
+        total_pending_pcs: totalPendingPcs,
         gross_earned: grossEarned,
         total_paid: totalPaid,
         pending_balance: pendingBalance,
@@ -63,7 +79,7 @@ export async function POST(req: Request) {
       worker_name: body.worker_name,
       amount: Number(body.amount) || 0,
       mode: body.mode || 'Cash',
-      notes: body.notes || 'Wage settlement',
+      notes: body.notes || 'Contractor job-work payment',
     };
 
     payments.unshift(newPayment);
