@@ -108,7 +108,6 @@ export default function ProductionPage() {
   const [newLotContractorId, setNewLotContractorId] = useState('C01');
   const [newLotCode, setNewLotCode] = useState('34 AOBF HOODIE');
   const [newLotGiven, setNewLotGiven] = useState('200');
-  const [newLotReceived, setNewLotReceived] = useState('0');
   const [newLotRate, setNewLotRate] = useState('38');
   const [newLotSize, setNewLotSize] = useState('L / XL');
   const [newLotColour, setNewLotColour] = useState('BLACK / NAVY');
@@ -263,15 +262,24 @@ export default function ProductionPage() {
     if (contractors.length > 0 && !contractors.some((c) => c.id === newLotContractorId)) {
       setNewLotContractorId(contractors[0].id);
     }
-    setNewLotReceived('0');
     setShowAddLotModal(true);
+  };
+
+  const openReceiveModal = (targetLot?: LotRow) => {
+    const pendingLots = lots.filter((l) => getPending(l) > 0);
+    const chosen = targetLot || pendingLots[0] || null;
+    if (!chosen) {
+      showToast('All lots are already 100% received!');
+      return;
+    }
+    setReceiveLot(chosen);
+    setReceiveQtyInput(String(Math.min(50, getPending(chosen))));
   };
 
   const handleAddManualLot = async (e: React.FormEvent) => {
     e.preventDefault();
     const contractor = contractors.find((c) => c.id === newLotContractorId) || contractors[0];
     const given = Math.max(1, Number(newLotGiven) || 0);
-    const recd = Math.min(given, Math.max(0, Number(newLotReceived) || 0));
     const rate = Math.max(0, Number(newLotRate) || 0);
     const lotNum = Number(newLotNo) || 417;
 
@@ -286,7 +294,7 @@ export default function ProductionPage() {
         size: newLotSize.trim() || 'L / XL',
         weight: Number((given * 0.25).toFixed(1)),
         given_qty: given,
-        received_qty: recd,
+        received_qty: 0,
         pieces: given,
         colour: newLotColour.trim() || 'MIX',
         worker_id: contractor?.id || 'C01',
@@ -294,8 +302,8 @@ export default function ProductionPage() {
         worker_hindi: contractor?.hindi_name || '',
         challan_no: lotNum - 300,
         stitching_rate: rate,
-        wage_earned: recd * rate,
-        status: recd >= given ? 'verified' : recd > 0 ? 'stitching' : 'cutting',
+        wage_earned: 0,
+        status: 'cutting',
       };
 
       const res = await fetch('/api/production/lots', {
@@ -548,6 +556,14 @@ export default function ProductionPage() {
               >
                 <Plus className="w-3.5 h-3.5" />
                 Issue New Lot
+              </button>
+              <button
+                onClick={() => openReceiveModal()}
+                className="flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Receive Pcs
               </button>
               <button
                 onClick={fetchData}
@@ -1139,14 +1155,38 @@ export default function ProductionPage() {
         {/* Receive Pieces Modal */}
         {receiveLot && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
               <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
-                <div className="text-sm font-bold text-white">Receive Pieces — Lot #{receiveLot.lot_no}</div>
-                <button onClick={() => setReceiveLot(null)}><X className="w-4 h-4 text-slate-400" /></button>
+                <div>
+                  <div className="text-sm font-bold text-white">Receive Pieces from Contractor</div>
+                  <div className="text-[11px] text-emerald-300">Updates received count, pending balance & payable</div>
+                </div>
+                <button onClick={() => setReceiveLot(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
               </div>
               <div className="p-5 space-y-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Select Pending Lot & Contractor</label>
+                  <select
+                    value={receiveLot.lot_no}
+                    onChange={(e) => {
+                      const next = lots.find((l) => Number(l.lot_no) === Number(e.target.value));
+                      if (next) {
+                        setReceiveLot(next);
+                        setReceiveQtyInput(String(Math.min(50, getPending(next))));
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    {lots.filter((l) => getPending(l) > 0).map((l) => (
+                      <option key={l.lot_no} value={l.lot_no}>
+                        #{l.lot_no} — {l.worker_name} ({getPending(l)} pcs pending)
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div className="p-3 rounded-xl bg-indigo-50 text-xs space-y-1">
-                  <div className="font-bold text-slate-900">{receiveLot.worker_name}</div>
+                  <div className="font-bold text-slate-900">{receiveLot.worker_name} · {receiveLot.code}</div>
                   <div className="text-slate-600">
                     Given: <b>{getGiven(receiveLot)}</b> · Already Recd: <b className="text-emerald-600">{getReceived(receiveLot)}</b> · Pending: <b className="text-amber-600">{getPending(receiveLot)} pcs</b>
                   </div>
@@ -1159,7 +1199,7 @@ export default function ProductionPage() {
                     max={getPending(receiveLot)}
                     value={receiveQtyInput}
                     onChange={(e) => setReceiveQtyInput(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                    className="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
                     style={{ borderColor: '#e5e7eb' }}
                   />
                 </div>
@@ -1343,7 +1383,7 @@ export default function ProductionPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Given Pcs</label>
                     <input
@@ -1353,18 +1393,6 @@ export default function ProductionPage() {
                       value={newLotGiven}
                       onChange={(e) => setNewLotGiven(e.target.value)}
                       className="w-full px-3 py-2 text-sm font-black rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
-                      style={{ borderColor: '#e5e7eb' }}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Already Recd</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={Number(newLotGiven) || 9999}
-                      value={newLotReceived}
-                      onChange={(e) => setNewLotReceived(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
                       style={{ borderColor: '#e5e7eb' }}
                     />
                   </div>
@@ -1404,7 +1432,7 @@ export default function ProductionPage() {
                 {/* Live Summary */}
                 <div className="p-3 rounded-xl bg-indigo-50 flex items-center justify-between text-xs">
                   <span>
-                    Pending: <b className="text-amber-700">{Math.max(0, (Number(newLotGiven) || 0) - (Number(newLotReceived) || 0))} pcs</b>
+                    Issuing: <b className="text-amber-700">{Number(newLotGiven) || 0} pcs</b>
                   </span>
                   <span>
                     Total Contract Value: <b className="text-indigo-700">₹{((Number(newLotGiven) || 0) * (Number(newLotRate) || 0)).toLocaleString('en-IN')}</b>
