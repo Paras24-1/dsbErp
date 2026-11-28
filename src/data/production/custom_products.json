@@ -1,0 +1,98 @@
+[
+  {
+    "id": "PRD-001",
+    "code": "34 AOBF HOODIE",
+    "name": "Gents Heavy Foma Hoodie",
+    "category": "Gents",
+    "gsm": "270 GSM",
+    "sizes": "L / XL",
+    "job_work_rate": 38,
+    "wholesale_rate": 385,
+    "image": "/products/gents_foma_heavy/page_2_main.jpeg",
+    "notes": "Heavy Foma fleece with front kangaroo pocket & drawcord hood"
+  },
+  {
+    "id": "PRD-002",
+    "code": "GV-30/34-AOBF",
+    "name": "Gents Fleece Pullover",
+    "category": "Gents",
+    "gsm": "230 GSM",
+    "sizes": "30-34",
+    "job_work_rate": 35,
+    "wholesale_rate": 295,
+    "image": "/products/gents_foma_halka/page_2_main.jpeg",
+    "notes": "Halka Foma winter pullover with rib cuffs"
+  },
+  {
+    "id": "PRD-003",
+    "code": "CH2-XXL-FOMA-ZIP",
+    "name": "XXL Dark Foma Zipper",
+    "category": "Gents",
+    "gsm": "270 GSM",
+    "sizes": "XXL",
+    "job_work_rate": 42,
+    "wholesale_rate": 420,
+    "image": "/products/gents_foma_heavy/page_3_main.jpeg",
+    "notes": "Oversize XXL heavy zipper jacket with side pockets"
+  },
+  {
+    "id": "PRD-004",
+    "code": "BABY BHALU SUIT",
+    "name": "Kids Baby Bhalu Fur Suit",
+    "category": "Kids",
+    "gsm": "300 GSM",
+    "sizes": "22 / 26 / 32",
+    "job_work_rate": 40,
+    "wholesale_rate": 260,
+    "image": "/products/bhalu_suit/page_2_main.jpeg",
+    "notes": "Ultra-soft winter fur romper & top-bottom bundle"
+  },
+  {
+    "id": "PRD-005",
+    "code": "GENTS TPU WINDCHEATER",
+    "name": "All-Weather TPU Windcheater",
+    "category": "Gents",
+    "gsm": "TPU + Fleece",
+    "sizes": "M / L / XL",
+    "job_work_rate": 52,
+    "wholesale_rate": 520,
+    "image": "/products/gents_tpu_windcheater/page_2_main.jpeg",
+    "notes": "Water-resistant TPU outer shell with warm inner lining"
+  },
+  {
+    "id": "PRD-006",
+    "code": "LADIES FLEECE CARDIGAN",
+    "name": "Ladies Full Hair Cardigan",
+    "category": "Ladies",
+    "gsm": "280 GSM",
+    "sizes": "FREE SIZE",
+    "job_work_rate": 48,
+    "wholesale_rate": 480,
+    "image": "/products/full_hair_ladies_cardigan/page_2_img_1.jpeg",
+    "notes": "Full hair jacquard front-open ladies cardigan"
+  },
+  {
+    "id": "PRD-007",
+    "code": "BOYS FOMA HEAVY",
+    "name": "Boys Heavy Foma Hoodie",
+    "category": "Kids",
+    "gsm": "270 GSM",
+    "sizes": "24-28",
+    "job_work_rate": 36,
+    "wholesale_rate": 310,
+    "image": "/products/boys_foma_heavy/page_2_main.jpeg",
+    "notes": "Boys printed chest zipper hoodie"
+  },
+  {
+    "id": "PRD-008",
+    "code": "18-20-22 JACKET",
+    "name": "Kids Reversible TPU Jacket",
+    "category": "Kids",
+    "gsm": "TPU Reversible",
+    "sizes": "18-20-22",
+    "job_work_rate": 45,
+    "wholesale_rate": 380,
+    "image": "/products/boys_tpu_windcheater/page_2_main.jpeg",
+    "notes": "Two-side wearable kids windcheater jacket"
+  }
+]

@@ -8,7 +8,7 @@ import {
   RotateCw, ZoomIn, ZoomOut, RefreshCw, Scale, Scissors, Layers,
   LayoutGrid, List, BarChart3, Sparkles, Check, X, Bot, Package,
   Store, Menu, IndianRupee, Hash, Gauge, Truck, BookOpen, Wallet,
-  ArrowRight, Plus, Users
+  ArrowRight, Plus, Users, Calendar, Printer, Shirt, Trash2, Edit3
 } from 'lucide-react';
 
 interface LotRow {
@@ -53,12 +53,37 @@ interface ContractorStat {
   lots_count: number;
 }
 
+interface PaymentItem {
+  id: string;
+  date: string;
+  worker_id: string;
+  worker_name: string;
+  amount: number;
+  mode: string;
+  notes: string;
+}
+
+interface CustomProduct {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  gsm: string;
+  sizes: string;
+  job_work_rate: number;
+  wholesale_rate: number;
+  image: string;
+  notes: string;
+}
+
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: Gauge },
   { id: 'list', label: 'Job-Work Lots', icon: List },
   { id: 'kanban', label: 'Stage Board', icon: LayoutGrid },
-  { id: 'scanner', label: 'AI Scanner', icon: Sparkles },
   { id: 'wages', label: 'Contractors', icon: Wallet },
+  { id: 'daybook', label: 'Day Book & Parchi', icon: Calendar },
+  { id: 'products', label: 'Product Master', icon: Shirt },
+  { id: 'scanner', label: 'AI Scanner', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
 ];
@@ -72,15 +97,37 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 
 export default function ProductionPage() {
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'analytics' | 'assistant'
+    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'products' | 'analytics' | 'assistant'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Data
   const [lots, setLots] = useState<LotRow[]>([]);
   const [contractors, setContractors] = useState<ContractorStat[]>([]);
+  const [payments, setPayments] = useState<PaymentItem[]>([]);
+  const [customProducts, setCustomProducts] = useState<CustomProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Day Book Filters & Payment Parchi
+  const [dayBookDate, setDayBookDate] = useState<string>('');
+  const [dayBookType, setDayBookType] = useState<'ALL' | 'PAYMENTS' | 'LOTS'>('ALL');
+  const [printParchi, setPrintParchi] = useState<PaymentItem | null>(null);
+
+  // Product Master Modal
+  const [showProductModal, setShowProductModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<CustomProduct | null>(null);
+  const [prodCode, setProdCode] = useState('');
+  const [prodName, setProdName] = useState('');
+  const [prodCategory, setProdCategory] = useState('Gents');
+  const [prodGsm, setProdGsm] = useState('270 GSM');
+  const [prodSizes, setProdSizes] = useState('M / L / XL');
+  const [prodJobRate, setProdJobRate] = useState('38');
+  const [prodWholesaleRate, setProdWholesaleRate] = useState('385');
+  const [prodImage, setProdImage] = useState('/products/gents_foma_heavy/page_2_main.jpeg');
+  const [prodNotes, setProdNotes] = useState('');
+  const [prodSearch, setProdSearch] = useState('');
+  const prodImageInputRef = useRef<HTMLInputElement>(null);
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,12 +192,17 @@ export default function ProductionPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [lotsRes, workersRes] = await Promise.all([
+      const [lotsRes, workersRes, prodsRes] = await Promise.all([
         fetch('/api/production/lots').then((r) => r.json()),
         fetch('/api/production/workers').then((r) => r.json()),
+        fetch('/api/production/products').then((r) => r.json()),
       ]);
       if (lotsRes.success) setLots(lotsRes.lots);
-      if (workersRes.success) setContractors(workersRes.workers);
+      if (workersRes.success) {
+        setContractors(workersRes.workers);
+        setPayments(workersRes.payments || []);
+      }
+      if (prodsRes.success) setCustomProducts(prodsRes.products || []);
     } catch (err) {
       console.error('Fetch error:', err);
     } finally {
@@ -246,15 +298,95 @@ export default function ProductionPage() {
     }
   };
 
-  const DESIGN_PRESETS: Array<{ code: string; rate: number; size: string }> = [
-    { code: '34 AOBF HOODIE', rate: 38, size: 'L / XL' },
-    { code: 'GV-30/34-AOBF', rate: 35, size: '30-34' },
-    { code: 'CH2-XXL-FOMA-ZIP', rate: 42, size: 'XXL' },
-    { code: 'BABY BHALU SUIT', rate: 40, size: '22 / 26' },
-    { code: 'GENTS TPU WINDCHEATER', rate: 52, size: 'M / L / XL' },
-    { code: 'LADIES FLEECE CARDIGAN', rate: 48, size: 'FREE SIZE' },
-    { code: '18-20-22 JACKET', rate: 45, size: '18-22' },
-  ];
+  const DESIGN_PRESETS = useMemo(() => {
+    if (customProducts.length > 0) {
+      return customProducts.map((p) => ({
+        code: p.code,
+        rate: p.job_work_rate,
+        size: p.sizes,
+      }));
+    }
+    return [
+      { code: '34 AOBF HOODIE', rate: 38, size: 'L / XL' },
+      { code: 'GV-30/34-AOBF', rate: 35, size: '30-34' },
+      { code: 'CH2-XXL-FOMA-ZIP', rate: 42, size: 'XXL' },
+      { code: 'BABY BHALU SUIT', rate: 40, size: '22 / 26' },
+      { code: 'GENTS TPU WINDCHEATER', rate: 52, size: 'M / L / XL' },
+      { code: 'LADIES FLEECE CARDIGAN', rate: 48, size: 'FREE SIZE' },
+      { code: '18-20-22 JACKET', rate: 45, size: '18-22' },
+    ];
+  }, [customProducts]);
+
+  const openAddProduct = () => {
+    setEditingProduct(null);
+    setProdCode('');
+    setProdName('');
+    setProdCategory('Gents');
+    setProdGsm('270 GSM');
+    setProdSizes('M / L / XL');
+    setProdJobRate('40');
+    setProdWholesaleRate('350');
+    setProdImage('/products/gents_foma_heavy/page_2_main.jpeg');
+    setProdNotes('');
+    setShowProductModal(true);
+  };
+
+  const openEditProduct = (p: CustomProduct) => {
+    setEditingProduct(p);
+    setProdCode(p.code);
+    setProdName(p.name);
+    setProdCategory(p.category);
+    setProdGsm(p.gsm);
+    setProdSizes(p.sizes);
+    setProdJobRate(String(p.job_work_rate));
+    setProdWholesaleRate(String(p.wholesale_rate));
+    setProdImage(p.image);
+    setProdNotes(p.notes || '');
+    setShowProductModal(true);
+  };
+
+  const handleProdImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      if (ev.target?.result) setProdImage(ev.target.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveProduct = async () => {
+    if (!prodCode.trim()) return;
+    const payload = {
+      ...(editingProduct ? { id: editingProduct.id } : {}),
+      code: prodCode.trim().toUpperCase(),
+      name: prodName.trim() || prodCode.trim().toUpperCase(),
+      category: prodCategory,
+      gsm: prodGsm,
+      sizes: prodSizes,
+      job_work_rate: Number(prodJobRate) || 0,
+      wholesale_rate: Number(prodWholesaleRate) || 0,
+      image: prodImage,
+      notes: prodNotes,
+    };
+    const res = await fetch('/api/production/products', {
+      method: editingProduct ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (json.success) {
+      setShowProductModal(false);
+      showToast(editingProduct ? `Updated ${payload.code}` : `Added ${payload.code} to Product Master!`);
+      await fetchData();
+    }
+  };
+
+  const handleDeleteProduct = async (id: string, code: string) => {
+    await fetch(`/api/production/products?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    showToast(`Deleted ${code}`);
+    await fetchData();
+  };
 
   const openAddLotModal = () => {
     const maxLot = lots.reduce((max, l) => Math.max(max, Number(l.lot_no) || 0), 400);
@@ -423,6 +555,8 @@ export default function ProductionPage() {
     kanban: { title: 'Job-Work Stage Board', subtitle: 'Issued → Partial Received → Full Received → Packed' },
     scanner: { title: 'AI Challan & Register Scanner', subtitle: 'Scan job-work register with Gemini Vision' },
     wages: { title: 'Contractors & Payments', subtitle: `${contractors.length} contractors · ₹${totalWagesPending.toLocaleString('en-IN')} payment due` },
+    daybook: { title: 'Daily Day Book & Payment History', subtitle: `${payments.length} payments · ${lots.length} lots · Printable Payment Parchi` },
+    products: { title: 'Product Master (Self-Service Catalog)', subtitle: `${customProducts.length} products · Manage rates, GSM, sizes & photos` },
     analytics: { title: 'Contractor Analytics', subtitle: 'Pending pieces & output breakdown across contractors' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
   };
@@ -1137,6 +1271,224 @@ export default function ProductionPage() {
           )}
 
           {/* ══════════════════════════════════════════════════════════════════
+              VIEW: DAILY DAY BOOK & PAYMENT HISTORY
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'daybook' && (
+            <div className="px-6 pb-8 pt-4 space-y-5">
+              {/* Filter Bar */}
+              <div className="rounded-2xl border p-4 bg-white flex flex-wrap items-center gap-3" style={{ borderColor: '#e5e7eb' }}>
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-indigo-600" />
+                  <span className="text-xs font-bold text-slate-700">Filter Date:</span>
+                  <input
+                    type="date"
+                    value={dayBookDate}
+                    onChange={(e) => setDayBookDate(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-xl border outline-none"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                  {dayBookDate && (
+                    <button onClick={() => setDayBookDate('')} className="text-xs text-indigo-600 font-semibold">
+                      All Dates
+                    </button>
+                  )}
+                </div>
+                <div className="flex gap-1.5 ml-auto">
+                  {(['ALL', 'PAYMENTS', 'LOTS'] as const).map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => setDayBookType(t)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold transition"
+                      style={{
+                        background: dayBookType === t ? '#6366f1' : '#f8fafc',
+                        color: dayBookType === t ? '#fff' : '#64748b',
+                        border: `1px solid ${dayBookType === t ? '#6366f1' : '#e5e7eb'}`,
+                      }}
+                    >
+                      {t === 'ALL' ? 'All Entries' : t === 'PAYMENTS' ? 'Payments Only' : 'Lots Issued Only'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Payment History with Print Parchi */}
+              {(dayBookType === 'ALL' || dayBookType === 'PAYMENTS') && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: '#f3f4f6' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Contractor Payment History</div>
+                      <div className="text-xs text-slate-400">Click &ldquo;Print Parchi&rdquo; on any entry to print a payment voucher</div>
+                    </div>
+                    <span className="text-xs font-bold text-emerald-600">
+                      Total Paid: ₹{payments
+                        .filter((p) => !dayBookDate || p.date === dayBookDate)
+                        .reduce((s, p) => s + (Number(p.amount) || 0), 0)
+                        .toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Parchi #', 'Date', 'Contractor', 'Mode', 'Notes', 'Amount', 'Action'].map((h) => (
+                            <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {payments
+                          .filter((p) => !dayBookDate || p.date === dayBookDate)
+                          .map((p) => (
+                            <tr key={p.id} className="hover:bg-slate-50">
+                              <td className="px-4 py-3 font-mono font-bold text-slate-800">{p.id}</td>
+                              <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{p.date}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900">{p.worker_name}</td>
+                              <td className="px-4 py-3">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700">{p.mode}</span>
+                              </td>
+                              <td className="px-4 py-3 text-slate-600">{p.notes}</td>
+                              <td className="px-4 py-3 font-black text-emerald-600">₹{Number(p.amount).toLocaleString('en-IN')}</td>
+                              <td className="px-4 py-3">
+                                <button
+                                  onClick={() => setPrintParchi(p)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
+                                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                >
+                                  <Printer className="w-3 h-3" /> Print Parchi
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Daily Lots Day Book */}
+              {(dayBookType === 'ALL' || dayBookType === 'LOTS') && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: '#f3f4f6' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Daily Job-Work Register (Day Book)</div>
+                      <div className="text-xs text-slate-400">Chronological log of all lots issued & received</div>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Date', 'Lot #', 'Contractor', 'Design', 'Given', 'Received', 'Pending', 'Payable'].map((h) => (
+                            <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {lots
+                          .filter((l) => !dayBookDate || l.date === dayBookDate)
+                          .map((l, idx) => (
+                            <tr key={idx} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{l.date}</td>
+                              <td className="px-4 py-2.5 font-mono font-bold">#{l.lot_no}</td>
+                              <td className="px-4 py-2.5 font-bold text-slate-800">{l.worker_name}</td>
+                              <td className="px-4 py-2.5 font-mono text-indigo-600">{l.code}</td>
+                              <td className="px-4 py-2.5 font-bold">{getGiven(l)}</td>
+                              <td className="px-4 py-2.5 font-bold text-emerald-600">{getReceived(l)}</td>
+                              <td className="px-4 py-2.5 font-bold text-amber-600">{getPending(l)}</td>
+                              <td className="px-4 py-2.5 font-bold text-emerald-600">₹{l.wage_earned.toLocaleString('en-IN')}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW: SELF-SERVICE PRODUCT MASTER
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'products' && (
+            <div className="px-6 pb-8 pt-4 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-60 max-w-md">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                  <input
+                    value={prodSearch}
+                    onChange={(e) => setProdSearch(e.target.value)}
+                    placeholder="Search design code, product name, category…"
+                    className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border outline-none bg-white"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <button
+                  onClick={openAddProduct}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                >
+                  <Plus className="w-4 h-4" /> Add New Product
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {customProducts
+                  .filter(
+                    (p) =>
+                      !prodSearch ||
+                      p.code.toLowerCase().includes(prodSearch.toLowerCase()) ||
+                      p.name.toLowerCase().includes(prodSearch.toLowerCase()) ||
+                      p.category.toLowerCase().includes(prodSearch.toLowerCase())
+                  )
+                  .map((p) => (
+                    <div key={p.id} className="rounded-2xl border overflow-hidden bg-white flex flex-col hover:shadow-lg transition" style={{ borderColor: '#e5e7eb' }}>
+                      <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden">
+                        <img src={p.image} alt={p.name} className="w-full h-full object-cover object-top" />
+                        <span className="absolute top-2.5 left-2.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900/80 text-white">
+                          {p.category} · {p.gsm}
+                        </span>
+                      </div>
+                      <div className="p-4 flex-1 flex flex-col gap-2">
+                        <div>
+                          <div className="font-mono text-xs font-bold text-indigo-600">{p.code}</div>
+                          <div className="font-bold text-sm text-slate-900 mt-0.5">{p.name}</div>
+                          <div className="text-[11px] text-slate-400">Sizes: {p.sizes}</div>
+                        </div>
+                        {p.notes && <p className="text-[11px] text-slate-500 line-clamp-2">{p.notes}</p>}
+                        <div className="grid grid-cols-2 gap-2 mt-auto pt-2">
+                          <div className="rounded-xl p-2 bg-amber-50 text-center">
+                            <div className="text-xs font-black text-amber-700">₹{p.job_work_rate}/pc</div>
+                            <div className="text-[10px] text-amber-600">Job-Work Rate</div>
+                          </div>
+                          <div className="rounded-xl p-2 bg-emerald-50 text-center">
+                            <div className="text-xs font-black text-emerald-700">₹{p.wholesale_rate}/pc</div>
+                            <div className="text-[10px] text-emerald-600">Wholesale Rate</div>
+                          </div>
+                        </div>
+                        <div className="flex gap-2 pt-2">
+                          <button
+                            onClick={() => openEditProduct(p)}
+                            className="flex-1 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1"
+                            style={{ borderColor: '#e5e7eb' }}
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            onClick={() => handleDeleteProduct(p.id, p.code)}
+                            className="px-3 py-1.5 rounded-xl border text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                            style={{ borderColor: '#fecdd3' }}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
               VIEW: ANALYTICS
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'analytics' && (
@@ -1338,19 +1690,23 @@ export default function ProductionPage() {
                   <button onClick={() => setShowPayModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
                   <button
                     onClick={async () => {
-                      await fetch('/api/production/workers', {
+                      const res = await fetch('/api/production/workers', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ worker_id: selectedContractorForPay.id, worker_name: selectedContractorForPay.name, amount: Number(payAmount), mode: payMode, notes: payNotes }),
                       });
+                      const json = await res.json();
                       setShowPayModal(false);
                       showToast(`Paid ₹${Number(payAmount).toLocaleString('en-IN')} to ${selectedContractorForPay.name}`);
+                      if (json.success && json.payment) {
+                        setPrintParchi(json.payment);
+                      }
                       fetchData();
                     }}
                     className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold"
                     style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
-                    Record Payment
+                    Save & Print Parchi
                   </button>
                 </div>
               </div>
@@ -1551,6 +1907,134 @@ export default function ProductionPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Payment Parchi Print Modal */}
+        {printParchi && (
+          <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-3.5 border-b flex items-center justify-between print:hidden" style={{ background: '#0a0e1a' }}>
+                <div className="text-sm font-bold text-white">Payment Parchi — {printParchi.id}</div>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-500">
+                    <Printer className="w-3.5 h-3.5" /> Print Parchi
+                  </button>
+                  <button onClick={() => setPrintParchi(null)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
+                </div>
+              </div>
+              <div className="p-6 space-y-5 text-slate-900">
+                <div className="text-center border-b pb-3" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="text-xs font-bold uppercase tracking-widest text-indigo-600">Job-Work Payment Voucher</div>
+                  <div className="text-lg font-black mt-0.5">PAYMENT PARCHI</div>
+                  <div className="text-[11px] text-slate-500">Parchi No: <b className="font-mono">{printParchi.id}</b> · Date: <b>{printParchi.date}</b></div>
+                </div>
+                <div className="rounded-xl p-4 bg-slate-50 border space-y-2 text-xs" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Paid To (Contractor):</span>
+                    <span className="font-black text-slate-900">{printParchi.worker_name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Payment Mode:</span>
+                    <span className="font-bold text-indigo-600">{printParchi.mode}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Particulars / Notes:</span>
+                    <span className="font-semibold text-slate-700">{printParchi.notes || 'Job-Work Payment'}</span>
+                  </div>
+                  <div className="flex justify-between items-center pt-2 border-t" style={{ borderColor: '#e2e8f0' }}>
+                    <span className="font-bold text-slate-700">Amount Paid:</span>
+                    <span className="text-xl font-black text-emerald-600">₹{Number(printParchi.amount).toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+                <div className="flex justify-between pt-8 text-[11px] text-slate-500">
+                  <div className="border-t pt-1 px-4" style={{ borderColor: '#cbd5e1' }}>Contractor Signature</div>
+                  <div className="border-t pt-1 px-4" style={{ borderColor: '#cbd5e1' }}>Authorized Signatory</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add / Edit Product Master Modal */}
+        {showProductModal && (
+          <div className="fixed inset-0 z-[210] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-lg rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">{editingProduct ? `Edit ${editingProduct.code}` : 'Add New Product'}</div>
+                  <div className="text-[11px] text-indigo-300">Auto-syncs rates & styles to Issue New Lot</div>
+                </div>
+                <button onClick={() => setShowProductModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <div className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
+                <div className="flex items-center gap-4">
+                  <div className="w-20 h-20 rounded-xl bg-slate-100 border overflow-hidden flex-shrink-0" style={{ borderColor: '#e5e7eb' }}>
+                    <img src={prodImage} alt="Preview" className="w-full h-full object-cover" />
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <input type="file" ref={prodImageInputRef} onChange={handleProdImageUpload} accept="image/*" className="hidden" />
+                    <button type="button" onClick={() => prodImageInputRef.current?.click()} className="text-xs font-bold px-3 py-1.5 rounded-xl border text-indigo-600 hover:bg-indigo-50" style={{ borderColor: '#c7d2fe' }}>
+                      <Upload className="w-3 h-3 inline mr-1" /> Upload Photo
+                    </button>
+                    <input value={prodImage} onChange={(e) => setProdImage(e.target.value)} placeholder="Or paste image URL…" className="w-full px-3 py-1.5 text-[11px] rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Design Code</label>
+                    <input value={prodCode} onChange={(e) => setProdCode(e.target.value)} placeholder="e.g. 34 AOBF HOODIE" className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Product Name</label>
+                    <input value={prodName} onChange={(e) => setProdName(e.target.value)} placeholder="Gents Heavy Hoodie" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Category</label>
+                    <select value={prodCategory} onChange={(e) => setProdCategory(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
+                      <option value="Gents">Gents</option>
+                      <option value="Ladies">Ladies</option>
+                      <option value="Kids">Kids</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Fabric / GSM</label>
+                    <input value={prodGsm} onChange={(e) => setProdGsm(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Sizes</label>
+                    <input value={prodSizes} onChange={(e) => setProdSizes(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Job-Work Rate (₹/pc)</label>
+                    <input type="number" value={prodJobRate} onChange={(e) => setProdJobRate(e.target.value)} className="w-full px-3 py-2 text-sm font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Wholesale Rate (₹/pc)</label>
+                    <input type="number" value={prodWholesaleRate} onChange={(e) => setProdWholesaleRate(e.target.value)} className="w-full px-3 py-2 text-sm font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes / Description</label>
+                  <input value={prodNotes} onChange={(e) => setProdNotes(e.target.value)} placeholder="Fabric details, packing notes…" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                </div>
+
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowProductModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                  <button type="button" onClick={handleSaveProduct} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    {editingProduct ? 'Save Changes' : 'Add Product'}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
