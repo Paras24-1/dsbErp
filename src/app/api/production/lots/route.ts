@@ -1,22 +1,12 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { readStore, writeStore } from '@/lib/storage';
 
-const lotsFilePath = path.join(process.cwd(), 'src/data/production/lots.json');
-
-function getLots() {
-  if (!fs.existsSync(lotsFilePath)) return [];
-  const raw = fs.readFileSync(lotsFilePath, 'utf-8');
-  return JSON.parse(raw);
-}
-
-function saveLots(lots: any[]) {
-  fs.writeFileSync(lotsFilePath, JSON.stringify(lots, null, 2));
-}
+const KEY = 'jobwork:lots';
+const FILE = 'lots.json';
 
 export async function GET() {
   try {
-    const lots = getLots();
+    const lots = await readStore<any[]>(KEY, FILE, []);
     return NextResponse.json({ success: true, lots });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -26,7 +16,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const existing = getLots();
+    const existing = await readStore<any[]>(KEY, FILE, []);
 
     if (Array.isArray(body.lots)) {
       const normalized = body.lots.map((l: any) => ({
@@ -35,7 +25,7 @@ export async function POST(req: Request) {
         received_qty: Number(l.received_qty ?? 0) || 0,
       }));
       const newLots = [...normalized, ...existing];
-      saveLots(newLots);
+      await writeStore(KEY, FILE, newLots);
       return NextResponse.json({ success: true, count: normalized.length });
     } else {
       const single = {
@@ -44,7 +34,7 @@ export async function POST(req: Request) {
         received_qty: Number(body.received_qty ?? 0) || 0,
       };
       const updated = [single, ...existing];
-      saveLots(updated);
+      await writeStore(KEY, FILE, updated);
       return NextResponse.json({ success: true, lot: single });
     }
   } catch (error: any) {
@@ -56,7 +46,7 @@ export async function PATCH(req: Request) {
   try {
     const body = await req.json();
     const { lot_no, add_received_qty } = body;
-    const lots = getLots();
+    const lots = await readStore<any[]>(KEY, FILE, []);
 
     const idx = lots.findIndex((l: any) => Number(l.lot_no) === Number(lot_no));
     if (idx === -1) {
@@ -74,9 +64,22 @@ export async function PATCH(req: Request) {
     lot.status = nextReceived >= given ? 'verified' : nextReceived > 0 ? 'stitching' : 'cutting';
 
     lots[idx] = lot;
-    saveLots(lots);
+    await writeStore(KEY, FILE, lots);
 
     return NextResponse.json({ success: true, lot });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const lotNo = searchParams.get('lot_no');
+    const lots = await readStore<any[]>(KEY, FILE, []);
+    const filtered = lots.filter((l: any) => String(l.lot_no) !== String(lotNo));
+    await writeStore(KEY, FILE, filtered);
+    return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

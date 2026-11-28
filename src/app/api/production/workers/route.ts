@@ -1,27 +1,18 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { readStore, writeStore } from '@/lib/storage';
 
-const workersFilePath = path.join(process.cwd(), 'src/data/production/workers.json');
-const lotsFilePath = path.join(process.cwd(), 'src/data/production/lots.json');
-const paymentsFilePath = path.join(process.cwd(), 'src/data/production/payments.json');
-
-function getData(filePath: string, defaultVal: any = []) {
-  if (!fs.existsSync(filePath)) return defaultVal;
-  return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-}
-
-function saveData(filePath: string, data: any) {
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-}
+const WORKERS_KEY = 'jobwork:workers';
+const LOTS_KEY = 'jobwork:lots';
+const PAYMENTS_KEY = 'jobwork:payments';
 
 export async function GET() {
   try {
-    const workers = getData(workersFilePath);
-    const lots = getData(lotsFilePath);
-    const payments = getData(paymentsFilePath);
+    const [workers, lots, payments] = await Promise.all([
+      readStore<any[]>(WORKERS_KEY, 'workers.json', []),
+      readStore<any[]>(LOTS_KEY, 'lots.json', []),
+      readStore<any[]>(PAYMENTS_KEY, 'payments.json', []),
+    ]);
 
-    // Compute live job-work quantities & payment balances per contractor
     const workerStats = workers.map((w: any) => {
       const workerLots = lots.filter(
         (l: any) =>
@@ -70,10 +61,25 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const payments = getData(paymentsFilePath);
 
+    if (body.action === 'add_contractor') {
+      const workers = await readStore<any[]>(WORKERS_KEY, 'workers.json', []);
+      const newContractor = {
+        id: `C${String(workers.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`,
+        name: (body.name || 'New Contractor').trim(),
+        hindi_name: `${body.tailor_count || 8} Tailors · ${body.location || 'Ludhiana'}`,
+        role: 'Job-Work Contractor',
+        tailor_count: Number(body.tailor_count) || 8,
+        phone: body.phone || '',
+      };
+      workers.push(newContractor);
+      await writeStore(WORKERS_KEY, 'workers.json', workers);
+      return NextResponse.json({ success: true, contractor: newContractor });
+    }
+
+    const payments = await readStore<any[]>(PAYMENTS_KEY, 'payments.json', []);
     const newPayment = {
-      id: `PAY-${Date.now()}`,
+      id: `PAY-${Date.now().toString().slice(-5)}`,
       date: body.date || new Date().toISOString().slice(0, 10),
       worker_id: body.worker_id,
       worker_name: body.worker_name,
@@ -83,7 +89,7 @@ export async function POST(req: Request) {
     };
 
     payments.unshift(newPayment);
-    saveData(paymentsFilePath, payments);
+    await writeStore(PAYMENTS_KEY, 'payments.json', payments);
 
     return NextResponse.json({ success: true, payment: newPayment });
   } catch (error: any) {

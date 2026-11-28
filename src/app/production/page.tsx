@@ -172,6 +172,13 @@ export default function ProductionPage() {
   const [showPassbookModal, setShowPassbookModal] = useState(false);
   const [passbookContractor, setPassbookContractor] = useState<ContractorStat | null>(null);
 
+  // Add Contractor Modal
+  const [showAddContractorModal, setShowAddContractorModal] = useState(false);
+  const [newContractorName, setNewContractorName] = useState('');
+  const [newContractorTailors, setNewContractorTailors] = useState('10');
+  const [newContractorLocation, setNewContractorLocation] = useState('');
+  const [newContractorPhone, setNewContractorPhone] = useState('');
+
   // AI Chat
   const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'bot'; text: string; time: string }>>([
     {
@@ -1171,6 +1178,16 @@ export default function ProductionPage() {
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'wages' && (
             <div className="px-6 pb-8 pt-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-500">Manage job-work contractor units, pending pieces & settlements</div>
+                <button
+                  onClick={() => setShowAddContractorModal(true)}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Contractor
+                </button>
+              </div>
               <div className="grid grid-cols-3 gap-4">
                 {[
                   { label: 'Payable (On Received Pcs)', value: `₹${totalWagesEarned.toLocaleString('en-IN')}`, color: '#6366f1', bg: '#eef2ff' },
@@ -2032,6 +2049,71 @@ export default function ProductionPage() {
                   <button type="button" onClick={() => setShowProductModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
                   <button type="button" onClick={handleSaveProduct} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                     {editingProduct ? 'Save Changes' : 'Add Product'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add Contractor Modal */}
+        {showAddContractorModal && (
+          <div className="fixed inset-0 z-[210] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div className="text-sm font-bold text-white">Add Job-Work Contractor</div>
+                <button onClick={() => setShowAddContractorModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <div className="p-5 space-y-3.5">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Contractor / Unit Name</label>
+                  <input value={newContractorName} onChange={(e) => setNewContractorName(e.target.value)} placeholder="e.g. Verma Job Works" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Tailors Count</label>
+                    <input type="number" value={newContractorTailors} onChange={(e) => setNewContractorTailors(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Location / Area</label>
+                    <input value={newContractorLocation} onChange={(e) => setNewContractorLocation(e.target.value)} placeholder="Madhopuri" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Phone Number</label>
+                  <input value={newContractorPhone} onChange={(e) => setNewContractorPhone(e.target.value)} placeholder="98141-XXXXX" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowAddContractorModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!newContractorName.trim()) return;
+                      const res = await fetch('/api/production/workers', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          action: 'add_contractor',
+                          name: newContractorName,
+                          tailor_count: Number(newContractorTailors) || 8,
+                          location: newContractorLocation || 'Ludhiana',
+                          phone: newContractorPhone,
+                        }),
+                      });
+                      const json = await res.json();
+                      if (json.success) {
+                        setShowAddContractorModal(false);
+                        setNewContractorName('');
+                        setNewContractorLocation('');
+                        setNewContractorPhone('');
+                        showToast(`Added contractor ${json.contractor.name}`);
+                        fetchData();
+                      }
+                    }}
+                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    Save Contractor
                   </button>
                 </div>
               </div>

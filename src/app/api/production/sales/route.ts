@@ -1,18 +1,16 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { readStore, writeStore } from '@/lib/storage';
 
-const dataPath = path.join(process.cwd(), 'src/data/production/sales_dispatch.json');
+const SALES_KEY = 'jobwork:sales';
+const SALES_FILE = 'sales_dispatch.json';
+const DEFAULT_SALES = { orders: [], challans: [], parties: [], accounting_ledger: [] };
 
-function getData() {
-  if (!fs.existsSync(dataPath)) {
-    return { orders: [], challans: [], parties: [], accounting_ledger: [] };
-  }
-  return JSON.parse(fs.readFileSync(dataPath, 'utf-8'));
+async function getData() {
+  return await readStore<any>(SALES_KEY, SALES_FILE, DEFAULT_SALES);
 }
 
-function saveData(data: any) {
-  fs.writeFileSync(dataPath, JSON.stringify(data, null, 2));
+async function saveData(data: any) {
+  await writeStore(SALES_KEY, SALES_FILE, data);
 }
 
 // Recalculates party summary balances from ledger
@@ -29,7 +27,7 @@ function updatePartyBalances(data: any) {
 
 export async function GET() {
   try {
-    const data = getData();
+    const data = await getData();
     updatePartyBalances(data);
     return NextResponse.json({ success: true, data });
   } catch (error: any) {
@@ -40,7 +38,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const data = getData();
+    const data = await getData();
     const action = body.action;
 
     if (action === 'create_order') {
@@ -65,7 +63,7 @@ export async function POST(req: Request) {
       } else {
         party.total_ordered = (Number(party.total_ordered) || 0) + Number(order.total_amount);
       }
-      saveData(data);
+      await saveData(data);
       return NextResponse.json({ success: true, order });
     }
 
@@ -97,7 +95,7 @@ export async function POST(req: Request) {
       }
 
       updatePartyBalances(data);
-      saveData(data);
+      await saveData(data);
       return NextResponse.json({ success: true, challan, ledgerEntry });
     }
 
@@ -117,7 +115,7 @@ export async function POST(req: Request) {
       };
       data.accounting_ledger.unshift(ledgerEntry);
       updatePartyBalances(data);
-      saveData(data);
+      await saveData(data);
       return NextResponse.json({ success: true, ledgerEntry });
     }
 

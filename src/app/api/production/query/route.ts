@@ -1,14 +1,5 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
-
-const prodDir = path.join(process.cwd(), 'src/data/production');
-
-function getData(fileName: string, defaultVal: any = []) {
-  const p = path.join(prodDir, fileName);
-  if (!fs.existsSync(p)) return defaultVal;
-  return JSON.parse(fs.readFileSync(p, 'utf-8'));
-}
+import { readStore } from '@/lib/storage';
 
 export async function POST(req: Request) {
   try {
@@ -16,15 +7,17 @@ export async function POST(req: Request) {
     const rawQuery = body.query || body.question || '';
     const q = rawQuery.toLowerCase().trim();
 
-    const workers = getData('workers.json', []);
-    const lots = getData('lots.json', []);
-    const payments = getData('payments.json', []);
-    const salesData = getData('sales_dispatch.json', {
-      orders: [],
-      challans: [],
-      parties: [],
-      accounting_ledger: [],
-    });
+    const [workers, lots, payments, salesData] = await Promise.all([
+      readStore<any[]>('jobwork:workers', 'workers.json', []),
+      readStore<any[]>('jobwork:lots', 'lots.json', []),
+      readStore<any[]>('jobwork:payments', 'payments.json', []),
+      readStore<any>('jobwork:sales', 'sales_dispatch.json', {
+        orders: [],
+        challans: [],
+        parties: [],
+        accounting_ledger: [],
+      }),
+    ]);
 
     const sendReply = (reply: string, extra: Record<string, any> = {}) =>
       NextResponse.json({ success: true, response: reply, reply, ...extra });
