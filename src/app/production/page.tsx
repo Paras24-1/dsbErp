@@ -1104,6 +1104,20 @@ export default function ProductionPage() {
                         <button onClick={() => { setPassbookContractor(c); setShowPassbookModal(true); }} className="flex-1 py-1.5 text-xs font-semibold rounded-xl border text-slate-600 hover:bg-slate-50" style={{ borderColor: '#e5e7eb' }}>
                           <BookOpen className="w-3 h-3 inline mr-1" />Passbook
                         </button>
+                        {c.total_pending_pcs > 0 && (
+                          <button
+                            onClick={() => {
+                              const firstPendingLot = lots.find(
+                                (l) => (l.worker_id === c.id || l.worker_name === c.name) && getPending(l) > 0
+                              );
+                              openReceiveModal(firstPendingLot);
+                            }}
+                            className="flex-1 py-1.5 text-xs font-semibold rounded-xl text-white"
+                            style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                          >
+                            <Plus className="w-3 h-3 inline mr-1" />Receive
+                          </button>
+                        )}
                         {isDue && (
                           <button onClick={() => { setSelectedContractorForPay(c); setPayAmount(String(c.pending_balance)); setShowPayModal(true); }} className="flex-1 py-1.5 text-xs font-semibold rounded-xl text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                             <CreditCard className="w-3 h-3 inline mr-1" />Pay Now
@@ -1366,14 +1380,26 @@ export default function ProductionPage() {
                   </div>
                 </div>
                 <div className="rounded-xl overflow-hidden border max-h-64 overflow-y-auto" style={{ borderColor: '#e5e7eb' }}>
-                  {lots.filter((l) => l.worker_name === passbookContractor.name).map((lot, i) => (
-                    <div key={i} className="flex items-center px-4 py-2.5 border-b text-xs" style={{ borderColor: '#f3f4f6' }}>
-                      <span className="font-mono font-black text-[11px] px-2 py-0.5 rounded-lg bg-slate-900 text-white mr-3">#{lot.lot_no}</span>
-                      <span className="font-mono text-slate-600 mr-3">{lot.code}</span>
-                      <span className="text-slate-500 mr-auto">G: {getGiven(lot)} · R: {getReceived(lot)} · P: <b className="text-amber-600">{getPending(lot)}</b></span>
-                      <span className="font-bold text-emerald-600">₹{lot.wage_earned.toLocaleString('en-IN')}</span>
-                    </div>
-                  ))}
+                  {lots.filter((l) => l.worker_name === passbookContractor.name).map((lot, i) => {
+                    const p = getPending(lot);
+                    return (
+                      <div key={i} className="flex items-center px-4 py-2.5 border-b text-xs gap-2" style={{ borderColor: '#f3f4f6' }}>
+                        <span className="font-mono font-black text-[11px] px-2 py-0.5 rounded-lg bg-slate-900 text-white">#{lot.lot_no}</span>
+                        <span className="font-mono text-slate-600">{lot.code}</span>
+                        <span className="text-slate-500 mr-auto">G: {getGiven(lot)} · R: {getReceived(lot)} · P: <b className="text-amber-600">{p}</b></span>
+                        <span className="font-bold text-emerald-600">₹{lot.wage_earned.toLocaleString('en-IN')}</span>
+                        {p > 0 && (
+                          <button
+                            onClick={() => { setShowPassbookModal(false); openReceiveModal(lot); }}
+                            className="px-2 py-1 rounded-lg text-[10px] font-bold text-white"
+                            style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                          >
+                            + Receive
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>
