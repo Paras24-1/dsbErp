@@ -276,8 +276,8 @@ export default function ProductionPage() {
     setReceiveQtyInput(String(Math.min(50, getPending(chosen))));
   };
 
-  const handleAddManualLot = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleAddManualLot = async (e?: React.FormEvent | React.MouseEvent) => {
+    if (e && 'preventDefault' in e) e.preventDefault();
     const contractor = contractors.find((c) => c.id === newLotContractorId) || contractors[0];
     const given = Math.max(1, Number(newLotGiven) || 0);
     const rate = Math.max(0, Number(newLotRate) || 0);
@@ -316,7 +316,12 @@ export default function ProductionPage() {
         setShowAddLotModal(false);
         showToast(`Lot #${lotNum} issued to ${payload.worker_name} (${given} pcs)!`);
         await fetchData();
+      } else {
+        showToast(`Error: ${json.error || 'Could not issue lot'}`);
       }
+    } catch (err) {
+      console.error('Issue lot error:', err);
+      showToast('Failed to issue lot. Check connection.');
     } finally {
       setIsSavingLot(false);
     }
@@ -1541,7 +1546,7 @@ export default function ProductionPage() {
                   <button type="button" onClick={() => setShowAddLotModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
                     Cancel
                   </button>
-                  <button type="submit" disabled={isSavingLot} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                  <button type="button" onClick={handleAddManualLot} disabled={isSavingLot} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                     {isSavingLot ? 'Issuing…' : 'Issue Job-Work Lot'}
                   </button>
                 </div>
