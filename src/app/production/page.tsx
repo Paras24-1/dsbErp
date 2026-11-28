@@ -700,6 +700,67 @@ export default function ProductionPage() {
                   </table>
                 </div>
               </div>
+
+              {/* Job-Worker-Wise Summary Table */}
+              <div className="rounded-2xl border overflow-hidden" style={{ background: '#fff', borderColor: '#e5e7eb' }}>
+                <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: '#f3f4f6' }}>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">Job-Worker-Wise Summary (All {contractors.length} Contractors)</div>
+                    <div className="text-xs text-slate-400">Total pieces given, received back, and pending per contractor</div>
+                  </div>
+                  <button onClick={() => setActiveView('wages')} className="text-xs font-semibold text-indigo-600">Open Contractor Cards →</button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr style={{ background: '#f9fafb' }}>
+                        {['Contractor', 'Lots', 'Given Pcs', 'Received Pcs', 'Pending Pcs', 'Payable', 'Paid', 'Balance Due'].map((h) => (
+                          <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {contractors.map((c) => (
+                        <tr key={c.id} className="hover:bg-slate-50 transition">
+                          <td className="px-4 py-2.5">
+                            <div className="font-bold text-slate-900">{c.name}</div>
+                            <div className="text-[10px] text-slate-400">{c.hindi_name}</div>
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-slate-700">{c.lots_count}</td>
+                          <td className="px-4 py-2.5 font-bold text-slate-900">{c.total_given.toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-2.5 font-bold text-emerald-600">{c.total_received.toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-2.5">
+                            {c.total_pending_pcs > 0 ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-200">
+                                {c.total_pending_pcs.toLocaleString('en-IN')} pending
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">0</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 font-semibold text-indigo-600">₹{c.gross_earned.toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-2.5 font-semibold text-emerald-600">₹{c.total_paid.toLocaleString('en-IN')}</td>
+                          <td className="px-4 py-2.5 font-black" style={{ color: c.pending_balance > 0 ? '#f59e0b' : '#10b981' }}>
+                            ₹{Math.max(0, c.pending_balance).toLocaleString('en-IN')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 font-black text-slate-900" style={{ background: '#f8fafc', borderColor: '#e2e8f0' }}>
+                        <td className="px-4 py-3">GRAND TOTAL ({contractors.length} Contractors)</td>
+                        <td className="px-4 py-3">{lots.length}</td>
+                        <td className="px-4 py-3">{totalGivenPcs.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-emerald-600">{totalReceivedPcs.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-amber-600">{totalPendingPcs.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-indigo-600">₹{totalWagesEarned.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-emerald-600">₹{totalWagesPaid.toLocaleString('en-IN')}</td>
+                        <td className="px-4 py-3 text-amber-600">₹{totalWagesPending.toLocaleString('en-IN')}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
 
@@ -816,6 +877,17 @@ export default function ProductionPage() {
                           );
                         })}
                       </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 font-black text-slate-900" style={{ background: '#f8fafc', borderColor: '#e2e8f0' }}>
+                          <td className="px-3 py-3" colSpan={4}>TOTAL ({groupLots.length} Lots)</td>
+                          <td className="px-3 py-3">{groupLots.reduce((a, l) => a + getGiven(l), 0).toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-3 text-emerald-600">{groupLots.reduce((a, l) => a + getReceived(l), 0).toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-3 text-amber-600">{groupLots.reduce((a, l) => a + getPending(l), 0).toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-3" />
+                          <td className="px-3 py-3 text-emerald-600">₹{groupLots.reduce((a, l) => a + (Number(l.wage_earned) || 0), 0).toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-3" colSpan={2} />
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 </div>
