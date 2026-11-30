@@ -82,7 +82,26 @@ export async function PATCH(req: Request) {
     const lot = lots[idx];
     const given = Number(lot.given_qty ?? lot.pieces) || 0;
     const currentReceived = Number(lot.received_qty ?? 0) || 0;
-    const nextReceived = Math.min(given, currentReceived + (Number(add_received_qty) || 0));
+    const pending = Math.max(0, given - currentReceived);
+    const addQty = Number(add_received_qty) || 0;
+
+    if (addQty <= 0) {
+      return NextResponse.json(
+        { success: false, error: 'Received quantity must be greater than 0.' },
+        { status: 400 }
+      );
+    }
+    if (addQty > pending) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Cannot receive ${addQty} pcs! Only ${pending} pcs pending on Lot #${lot_no}.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const nextReceived = currentReceived + addQty;
 
     lot.given_qty = given;
     lot.received_qty = nextReceived;

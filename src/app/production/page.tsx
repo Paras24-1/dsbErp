@@ -495,19 +495,31 @@ export default function ProductionPage() {
 
   const handleReceivePieces = async () => {
     if (!receiveLot || !receiveQtyInput) return;
+    const qty = Number(receiveQtyInput);
+    const pending = getPending(receiveLot);
+    if (!qty || qty <= 0) {
+      showToast('Enter a valid received quantity');
+      return;
+    }
+    if (qty > pending) {
+      showToast(`Cannot receive ${qty} pcs! Only ${pending} pcs pending on Lot #${receiveLot.lot_no}.`);
+      return;
+    }
     setIsSavingReceive(true);
     try {
       const res = await fetch('/api/production/lots', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lot_no: receiveLot.lot_no, add_received_qty: Number(receiveQtyInput) }),
+        body: JSON.stringify({ lot_no: receiveLot.lot_no, add_received_qty: qty }),
       });
       const json = await res.json();
       if (json.success) {
-        showToast(`Received +${receiveQtyInput} pcs on Lot #${receiveLot.lot_no} (${receiveLot.worker_name})`);
+        showToast(`Received +${qty} pcs on Lot #${receiveLot.lot_no} (${receiveLot.worker_name})`);
         setReceiveLot(null);
         setReceiveQtyInput('');
         await fetchData();
+      } else {
+        showToast(json.error || 'Failed to receive pieces');
       }
     } finally {
       setIsSavingReceive(false);
@@ -2234,12 +2246,24 @@ export default function ProductionPage() {
                     value={receiveQtyInput}
                     onChange={(e) => setReceiveQtyInput(e.target.value)}
                     className="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
-                    style={{ borderColor: '#e5e7eb' }}
+                    style={{
+                      borderColor: Number(receiveQtyInput) > getPending(receiveLot) ? '#f43f5e' : '#e5e7eb',
+                    }}
                   />
+                  {Number(receiveQtyInput) > getPending(receiveLot) && (
+                    <div className="mt-2 p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
+                      Cannot receive {receiveQtyInput} pcs — only {getPending(receiveLot)} pcs pending on Lot #{receiveLot.lot_no}!
+                    </div>
+                  )}
                 </div>
                 <div className="flex gap-3">
                   <button onClick={() => setReceiveLot(null)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
-                  <button onClick={handleReceivePieces} disabled={isSavingReceive} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
+                  <button
+                    onClick={handleReceivePieces}
+                    disabled={isSavingReceive || !receiveQtyInput || Number(receiveQtyInput) <= 0 || Number(receiveQtyInput) > getPending(receiveLot)}
+                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50"
+                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                  >
                     {isSavingReceive ? 'Saving…' : 'Confirm Received'}
                   </button>
                 </div>
