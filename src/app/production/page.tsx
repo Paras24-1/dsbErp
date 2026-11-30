@@ -234,6 +234,11 @@ export default function ProductionPage() {
   const [newContractorTailors, setNewContractorTailors] = useState('10');
   const [newContractorLocation, setNewContractorLocation] = useState('');
   const [newContractorPhone, setNewContractorPhone] = useState('');
+  const [isSavingContractor, setIsSavingContractor] = useState(false);
+  const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [isSavingFabric, setIsSavingFabric] = useState(false);
+  const [isSavingUser, setIsSavingUser] = useState(false);
+  const [isSavingPay, setIsSavingPay] = useState(false);
 
   // AI Chat
   const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'bot'; text: string; time: string }>>([
@@ -304,27 +309,32 @@ export default function ProductionPage() {
       showToast('Enter name and a 4-digit PIN');
       return;
     }
-    const payload = {
-      ...(editingUser ? { id: editingUser.id } : {}),
-      name: usrName.trim(),
-      role: usrRole,
-      pin: usrPin.trim(),
-      canEdit: usrRole === 'owner' ? true : usrCanEdit,
-      canDelete: usrRole === 'owner' ? true : usrCanDelete,
-      canPay: usrRole === 'owner' ? true : usrCanPay,
-    };
-    const res = await fetch('/api/production/users', {
-      method: editingUser ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json();
-    if (json.success) {
-      setShowUserModal(false);
-      showToast(editingUser ? `Updated user ${payload.name}` : `Added user ${payload.name} (PIN: ${payload.pin})`);
-      await fetchData();
-    } else {
-      showToast(json.error || 'Could not save user');
+    setIsSavingUser(true);
+    try {
+      const payload = {
+        ...(editingUser ? { id: editingUser.id } : {}),
+        name: usrName.trim(),
+        role: usrRole,
+        pin: usrPin.trim(),
+        canEdit: usrRole === 'owner' ? true : usrCanEdit,
+        canDelete: usrRole === 'owner' ? true : usrCanDelete,
+        canPay: usrRole === 'owner' ? true : usrCanPay,
+      };
+      const res = await fetch('/api/production/users', {
+        method: editingUser ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setShowUserModal(false);
+        showToast(editingUser ? `Updated user ${payload.name}` : `Added user ${payload.name} (PIN: ${payload.pin})`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not save user');
+      }
+    } finally {
+      setIsSavingUser(false);
     }
   };
 
@@ -373,27 +383,34 @@ export default function ProductionPage() {
       showToast('Enter fabric name and purchased meters');
       return;
     }
-    const res = await fetch('/api/production/fabric', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        fabric_name: fabName,
-        supplier: fabSupplier,
-        purchased_mtr: Number(fabPurchasedMtr) || 0,
-        rate_per_mtr: Number(fabRatePerMtr) || 0,
-        notes: fabNotes,
-      }),
-    });
-    const json = await res.json();
-    if (json.success) {
-      setShowFabricModal(false);
-      setFabName('');
-      setFabSupplier('');
-      setFabPurchasedMtr('');
-      setFabRatePerMtr('');
-      setFabNotes('');
-      showToast(`Added ${json.fabric.purchased_mtr} mtr of ${json.fabric.fabric_name} to stock!`);
-      await fetchData();
+    setIsSavingFabric(true);
+    try {
+      const res = await fetch('/api/production/fabric', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fabric_name: fabName,
+          supplier: fabSupplier,
+          purchased_mtr: Number(fabPurchasedMtr) || 0,
+          rate_per_mtr: Number(fabRatePerMtr) || 0,
+          notes: fabNotes,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setShowFabricModal(false);
+        setFabName('');
+        setFabSupplier('');
+        setFabPurchasedMtr('');
+        setFabRatePerMtr('');
+        setFabNotes('');
+        showToast(`Added ${json.fabric.purchased_mtr} mtr of ${json.fabric.fabric_name} to stock!`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not save fabric');
+      }
+    } finally {
+      setIsSavingFabric(false);
     }
   };
 
@@ -535,29 +552,39 @@ export default function ProductionPage() {
   };
 
   const handleSaveProduct = async () => {
-    if (!prodCode.trim()) return;
-    const payload = {
-      ...(editingProduct ? { id: editingProduct.id } : {}),
-      code: prodCode.trim().toUpperCase(),
-      name: prodName.trim() || prodCode.trim().toUpperCase(),
-      category: prodCategory,
-      gsm: prodGsm,
-      sizes: prodSizes,
-      job_work_rate: Number(prodJobRate) || 0,
-      wholesale_rate: Number(prodWholesaleRate) || 0,
-      image: prodImage,
-      notes: prodNotes,
-    };
-    const res = await fetch('/api/production/products', {
-      method: editingProduct ? 'PATCH' : 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json();
-    if (json.success) {
-      setShowProductModal(false);
-      showToast(editingProduct ? `Updated ${payload.code}` : `Added ${payload.code} to Product Master!`);
-      await fetchData();
+    if (!prodCode.trim()) {
+      showToast('Enter Design Code');
+      return;
+    }
+    setIsSavingProduct(true);
+    try {
+      const payload = {
+        ...(editingProduct ? { id: editingProduct.id } : {}),
+        code: prodCode.trim().toUpperCase(),
+        name: prodName.trim() || prodCode.trim().toUpperCase(),
+        category: prodCategory,
+        gsm: prodGsm,
+        sizes: prodSizes,
+        job_work_rate: Number(prodJobRate) || 0,
+        wholesale_rate: Number(prodWholesaleRate) || 0,
+        image: prodImage,
+        notes: prodNotes,
+      };
+      const res = await fetch('/api/production/products', {
+        method: editingProduct ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setShowProductModal(false);
+        showToast(editingProduct ? `Updated ${payload.code}` : `Added ${payload.code} to Product Master!`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not save product');
+      }
+    } finally {
+      setIsSavingProduct(false);
     }
   };
 
@@ -2180,24 +2207,37 @@ export default function ProductionPage() {
                 <div className="flex gap-3">
                   <button onClick={() => setShowPayModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
                   <button
+                    type="button"
+                    disabled={isSavingPay}
                     onClick={async () => {
-                      const res = await fetch('/api/production/workers', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ worker_id: selectedContractorForPay.id, worker_name: selectedContractorForPay.name, amount: Number(payAmount), mode: payMode, notes: payNotes }),
-                      });
-                      const json = await res.json();
-                      setShowPayModal(false);
-                      showToast(`Paid ₹${Number(payAmount).toLocaleString('en-IN')} to ${selectedContractorForPay.name}`);
-                      if (json.success && json.payment) {
-                        setPrintParchi(json.payment);
+                      if (!payAmount || Number(payAmount) <= 0) {
+                        showToast('Enter payment amount');
+                        return;
                       }
-                      fetchData();
+                      setIsSavingPay(true);
+                      try {
+                        const res = await fetch('/api/production/workers', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ worker_id: selectedContractorForPay.id, worker_name: selectedContractorForPay.name, amount: Number(payAmount), mode: payMode, notes: payNotes }),
+                        });
+                        const json = await res.json();
+                        if (json.success) {
+                          setShowPayModal(false);
+                          showToast(`Paid ₹${Number(payAmount).toLocaleString('en-IN')} to ${selectedContractorForPay.name}`);
+                          if (json.payment) setPrintParchi(json.payment);
+                          await fetchData();
+                        } else {
+                          showToast(json.error || 'Payment failed');
+                        }
+                      } finally {
+                        setIsSavingPay(false);
+                      }
                     }}
-                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold"
+                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold active:scale-95 transition disabled:opacity-60"
                     style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
-                    Save & Print Parchi
+                    {isSavingPay ? 'Saving…' : 'Save & Print Parchi'}
                   </button>
                 </div>
               </div>
@@ -2570,8 +2610,8 @@ export default function ProductionPage() {
 
                 <div className="flex gap-3 pt-1">
                   <button type="button" onClick={() => setShowProductModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
-                  <button type="button" onClick={handleSaveProduct} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
-                    {editingProduct ? 'Save Changes' : 'Add Product'}
+                  <button type="button" onClick={handleSaveProduct} disabled={isSavingProduct} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold active:scale-95 transition disabled:opacity-60" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    {isSavingProduct ? 'Saving…' : editingProduct ? 'Save Changes' : 'Add Product'}
                   </button>
                 </div>
               </div>
@@ -2610,11 +2650,13 @@ export default function ProductionPage() {
                   <button type="button" onClick={() => setShowAddContractorModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
                   <button
                     type="button"
+                    disabled={isSavingContractor}
                     onClick={async () => {
                       if (!newContractorName.trim()) {
                         showToast('Please enter Contractor Name');
                         return;
                       }
+                      setIsSavingContractor(true);
                       try {
                         const res = await fetch('/api/production/workers', {
                           method: 'POST',
@@ -2641,12 +2683,14 @@ export default function ProductionPage() {
                       } catch (err) {
                         console.error('Add contractor error:', err);
                         showToast('Failed to save contractor. Check connection.');
+                      } finally {
+                        setIsSavingContractor(false);
                       }
                     }}
-                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold"
+                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold active:scale-95 transition disabled:opacity-60"
                     style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
-                    Save Contractor
+                    {isSavingContractor ? 'Saving…' : 'Save Contractor'}
                   </button>
                 </div>
               </div>
@@ -2724,8 +2768,8 @@ export default function ProductionPage() {
 
                 <div className="flex gap-3 pt-1">
                   <button type="button" onClick={() => setShowUserModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
-                  <button type="button" onClick={handleSaveUser} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
-                    {editingUser ? 'Save Changes' : 'Create User'}
+                  <button type="button" onClick={handleSaveUser} disabled={isSavingUser} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold active:scale-95 transition disabled:opacity-60" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    {isSavingUser ? 'Saving…' : editingUser ? 'Save Changes' : 'Create User'}
                   </button>
                 </div>
               </div>
@@ -2769,8 +2813,8 @@ export default function ProductionPage() {
                 </div>
                 <div className="flex gap-3 pt-1">
                   <button type="button" onClick={() => setShowFabricModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
-                  <button type="button" onClick={handleSaveFabric} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
-                    Add to Stock
+                  <button type="button" onClick={handleSaveFabric} disabled={isSavingFabric} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold active:scale-95 transition disabled:opacity-60" style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
+                    {isSavingFabric ? 'Saving…' : 'Add to Stock'}
                   </button>
                 </div>
               </div>
