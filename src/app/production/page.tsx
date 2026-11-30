@@ -3,12 +3,14 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import ErpGate from '@/components/ErpGate';
+import { useAuth } from '@/context/AuthContext';
 import {
   Factory, Camera, Upload, CheckCircle2, Search, CreditCard, Send,
   RotateCw, ZoomIn, ZoomOut, RefreshCw, Scale, Scissors, Layers,
   LayoutGrid, List, BarChart3, Sparkles, Check, X, Bot, Package,
   Store, Menu, IndianRupee, Hash, Gauge, Truck, BookOpen, Wallet,
-  ArrowRight, Plus, Users, Calendar, Printer, Shirt, Trash2, Edit3
+  ArrowRight, Plus, Users, Calendar, Printer, Shirt, Trash2, Edit3,
+  ShieldCheck, Eye, EyeOff
 } from 'lucide-react';
 
 interface LotRow {
@@ -76,6 +78,17 @@ interface CustomProduct {
   notes: string;
 }
 
+interface ErpUser {
+  id: string;
+  name: string;
+  role: 'owner' | 'manager' | 'staff';
+  pin: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  canPay: boolean;
+  active: boolean;
+}
+
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: Gauge },
   { id: 'list', label: 'Job-Work Lots', icon: List },
@@ -86,6 +99,7 @@ const NAV_ITEMS = [
   { id: 'scanner', label: 'AI Scanner', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
+  { id: 'users', label: 'Users & Access', icon: ShieldCheck, ownerOnly: true },
 ];
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; dot: string }> = {
@@ -96,8 +110,9 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 };
 
 export default function ProductionPage() {
+  const { role, user, canEdit, canDelete, canPay } = useAuth();
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'products' | 'analytics' | 'assistant'
+    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'products' | 'analytics' | 'assistant' | 'users'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -106,8 +121,20 @@ export default function ProductionPage() {
   const [contractors, setContractors] = useState<ContractorStat[]>([]);
   const [payments, setPayments] = useState<PaymentItem[]>([]);
   const [customProducts, setCustomProducts] = useState<CustomProduct[]>([]);
+  const [erpUsers, setErpUsers] = useState<ErpUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Users Management Modal
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [editingUser, setEditingUser] = useState<ErpUser | null>(null);
+  const [usrName, setUsrName] = useState('');
+  const [usrRole, setUsrRole] = useState<'owner' | 'manager' | 'staff'>('manager');
+  const [usrPin, setUsrPin] = useState('');
+  const [usrCanEdit, setUsrCanEdit] = useState(true);
+  const [usrCanDelete, setUsrCanDelete] = useState(false);
+  const [usrCanPay, setUsrCanPay] = useState(true);
+  const [showPins, setShowPins] = useState(false);
 
   // Day Book Filters & Payment Parchi
   const [dayBookDate, setDayBookDate] = useState<string>('');
@@ -199,10 +226,11 @@ export default function ProductionPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [lotsRes, workersRes, prodsRes] = await Promise.all([
+      const [lotsRes, workersRes, prodsRes, usersRes] = await Promise.all([
         fetch('/api/production/lots').then((r) => r.json()),
         fetch('/api/production/workers').then((r) => r.json()),
         fetch('/api/production/products').then((r) => r.json()),
+        fetch('/api/production/users').then((r) => r.json()),
       ]);
       if (lotsRes.success) setLots(lotsRes.lots);
       if (workersRes.success) {
@@ -210,11 +238,103 @@ export default function ProductionPage() {
         setPayments(workersRes.payments || []);
       }
       if (prodsRes.success) setCustomProducts(prodsRes.products || []);
+      if (usersRes.success) setErpUsers(usersRes.users || []);
     } catch (err) {
       console.error('Fetch error:', err);
     } finally {
       setLoading(false);
     }
+  };
+
+  const openAddUser = () => {
+    setEditingUser(null);
+    setUsrName('');
+    setUsrRole('manager');
+    setUsrPin('');
+    setUsrCanEdit(true);
+    setUsrCanDelete(false);
+    setUsrCanPay(true);
+    setShowUserModal(true);
+  };
+
+  const openEditUser = (u: ErpUser) => {
+    setEditingUser(u);
+    setUsrName(u.name);
+    setUsrRole(u.role);
+    setUsrPin(u.pin);
+    setUsrCanEdit(u.canEdit);
+    setUsrCanDelete(u.canDelete);
+    setUsrCanPay(u.canPay);
+    setShowUserModal(true);
+  };
+
+  const handleSaveUser = async () => {
+    if (!usrName.trim() || usrPin.trim().length < 4) {
+      showToast('Enter name and a 4-digit PIN');
+      return;
+    }
+    const payload = {
+      ...(editingUser ? { id: editingUser.id } : {}),
+      name: usrName.trim(),
+      role: usrRole,
+      pin: usrPin.trim(),
+      canEdit: usrRole === 'owner' ? true : usrCanEdit,
+      canDelete: usrRole === 'owner' ? true : usrCanDelete,
+      canPay: usrRole === 'owner' ? true : usrCanPay,
+    };
+    const res = await fetch('/api/production/users', {
+      method: editingUser ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json();
+    if (json.success) {
+      setShowUserModal(false);
+      showToast(editingUser ? `Updated user ${payload.name}` : `Added user ${payload.name} (PIN: ${payload.pin})`);
+      await fetchData();
+    } else {
+      showToast(json.error || 'Could not save user');
+    }
+  };
+
+  const handleToggleUserActive = async (u: ErpUser) => {
+    const res = await fetch('/api/production/users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: u.id, active: !u.active }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`${u.name} ${!u.active ? 'enabled' : 'disabled'}`);
+      await fetchData();
+    } else {
+      showToast(json.error || 'Action failed');
+    }
+  };
+
+  const handleDeleteUser = async (u: ErpUser) => {
+    const res = await fetch(`/api/production/users?id=${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Deleted user ${u.name}`);
+      await fetchData();
+    } else {
+      showToast(json.error || 'Could not delete user');
+    }
+  };
+
+  const handleDeleteLot = async (lotNo: number) => {
+    if (!canDelete) return;
+    await fetch(`/api/production/lots?lot_no=${lotNo}`, { method: 'DELETE' });
+    showToast(`Deleted Lot #${lotNo}`);
+    await fetchData();
+  };
+
+  const handleDeletePayment = async (paymentId: string) => {
+    if (!canDelete) return;
+    await fetch(`/api/production/workers?payment_id=${encodeURIComponent(paymentId)}`, { method: 'DELETE' });
+    showToast(`Deleted payment ${paymentId}`);
+    await fetchData();
   };
 
   useEffect(() => {
@@ -555,6 +675,7 @@ export default function ProductionPage() {
     products: { title: 'Product Master (Self-Service Catalog)', subtitle: `${customProducts.length} products · Manage rates, GSM, sizes & photos` },
     analytics: { title: 'Contractor Analytics', subtitle: 'Pending pieces & output breakdown across contractors' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
+    users: { title: 'Users & Access Control (Owner Only)', subtitle: `${erpUsers.length} users · Manage PINs, roles, Edit & Delete permissions` },
   };
 
   const currentPage = PAGE_TITLES[activeView] || PAGE_TITLES.overview;
@@ -604,7 +725,7 @@ export default function ProductionPage() {
                 Job-Work Control
               </div>
             )}
-            {NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.filter((item) => !(item as any).ownerOnly || role === 'owner').map((item) => {
               const isActive = activeView === item.id;
               const Icon = item.icon;
               return (
@@ -1015,17 +1136,28 @@ export default function ProductionPage() {
                                 </span>
                               </td>
                               <td className="px-3 py-2.5">
-                                {pending > 0 ? (
-                                  <button
-                                    onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white"
-                                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                                  >
-                                    <Plus className="w-3 h-3" /> Receive
-                                  </button>
-                                ) : (
-                                  <span className="text-[10px] text-emerald-600 font-bold">Done</span>
-                                )}
+                                <div className="flex items-center gap-1.5">
+                                  {pending > 0 ? (
+                                    <button
+                                      onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white"
+                                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                    >
+                                      <Plus className="w-3 h-3" /> Receive
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] text-emerald-600 font-bold">Done</span>
+                                  )}
+                                  {canDelete && (
+                                    <button
+                                      onClick={() => handleDeleteLot(lot.lot_no)}
+                                      title="Delete Lot (Owner/Authorized)"
+                                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -1292,7 +1424,7 @@ export default function ProductionPage() {
                             <Plus className="w-3 h-3 inline mr-1" />Receive
                           </button>
                         )}
-                        {isDue && (
+                        {isDue && canPay && (
                           <button onClick={() => { setSelectedContractorForPay(c); setPayAmount(String(c.pending_balance)); setShowPayModal(true); }} className="flex-1 py-1.5 text-xs font-semibold rounded-xl text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                             <CreditCard className="w-3 h-3 inline mr-1" />Pay Now
                           </button>
@@ -1385,13 +1517,25 @@ export default function ProductionPage() {
                               <td className="px-4 py-3 text-slate-600">{p.notes}</td>
                               <td className="px-4 py-3 font-black text-emerald-600">₹{Number(p.amount).toLocaleString('en-IN')}</td>
                               <td className="px-4 py-3">
-                                <button
-                                  onClick={() => setPrintParchi(p)}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
-                                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                                >
-                                  <Printer className="w-3 h-3" /> Print Parchi
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    onClick={() => setPrintParchi(p)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
+                                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                  >
+                                    <Printer className="w-3 h-3" /> Print Parchi
+                                  </button>
+                                  {canDelete && (
+                                    <button
+                                      onClick={() => handleDeletePayment(p.id)}
+                                      title="Delete Payment"
+                                      className="p-1.5 rounded-xl border text-rose-500 hover:bg-rose-50"
+                                      style={{ borderColor: '#fecdd3' }}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -1515,22 +1659,28 @@ export default function ProductionPage() {
                             <div className="text-[10px] text-emerald-600">Wholesale Rate</div>
                           </div>
                         </div>
-                        <div className="flex gap-2 pt-2">
-                          <button
-                            onClick={() => openEditProduct(p)}
-                            className="flex-1 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1"
-                            style={{ borderColor: '#e5e7eb' }}
-                          >
-                            <Edit3 className="w-3 h-3" /> Edit
-                          </button>
-                          <button
-                            onClick={() => handleDeleteProduct(p.id, p.code)}
-                            className="px-3 py-1.5 rounded-xl border text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                            style={{ borderColor: '#fecdd3' }}
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
+                        {(canEdit || canDelete) && (
+                          <div className="flex gap-2 pt-2">
+                            {canEdit && (
+                              <button
+                                onClick={() => openEditProduct(p)}
+                                className="flex-1 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1"
+                                style={{ borderColor: '#e5e7eb' }}
+                              >
+                                <Edit3 className="w-3 h-3" /> Edit
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                onClick={() => handleDeleteProduct(p.id, p.code)}
+                                className="px-3 py-1.5 rounded-xl border text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                                style={{ borderColor: '#fecdd3' }}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1635,6 +1785,120 @@ export default function ProductionPage() {
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW: USERS & ACCESS CONTROL (OWNER ONLY)
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'users' && role === 'owner' && (
+            <div className="px-6 pb-8 pt-4 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs font-semibold text-slate-500">
+                  Only the Owner can add staff/managers, change PINs, or grant Edit &amp; Delete permissions.
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowPins((s) => !s)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-600 bg-white hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    {showPins ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    {showPins ? 'Hide PINs' : 'Show PINs'}
+                  </button>
+                  <button
+                    onClick={openAddUser}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    <Plus className="w-4 h-4" /> Add User
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr style={{ background: '#f9fafb' }}>
+                        {['User', 'Role', 'PIN', 'Permissions', 'Status', 'Actions'].map((h) => (
+                          <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {erpUsers.map((u) => (
+                        <tr key={u.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-slate-900">{u.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">{u.id}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase"
+                              style={{
+                                background: u.role === 'owner' ? '#fef3c7' : u.role === 'manager' ? '#eef2ff' : '#f1f5f9',
+                                color: u.role === 'owner' ? '#b45309' : u.role === 'manager' ? '#4f46e5' : '#475569',
+                              }}
+                            >
+                              {u.role}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 font-mono font-bold text-slate-700">
+                            {showPins ? u.pin : '••••'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap gap-1">
+                              {(u.role === 'owner' || u.canEdit) && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700">Edit</span>
+                              )}
+                              {(u.role === 'owner' || u.canDelete) && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700">Delete</span>
+                              )}
+                              {(u.role === 'owner' || u.canPay) && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700">Pay</span>
+                              )}
+                              {u.role !== 'owner' && !u.canEdit && !u.canDelete && !u.canPay && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500">Issue &amp; Receive Only</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <button
+                              onClick={() => handleToggleUserActive(u)}
+                              className="px-2.5 py-0.5 rounded-full text-[10px] font-bold"
+                              style={{
+                                background: u.active !== false ? '#f0fdf4' : '#fef2f2',
+                                color: u.active !== false ? '#16a34a' : '#dc2626',
+                              }}
+                            >
+                              {u.active !== false ? 'Active' : 'Disabled'}
+                            </button>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => openEditUser(u)}
+                                className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                style={{ borderColor: '#e5e7eb' }}
+                              >
+                                <Edit3 className="w-3 h-3 inline mr-1" />Edit
+                              </button>
+                              <button
+                                onClick={() => handleDeleteUser(u)}
+                                className="p-1.5 rounded-lg border text-rose-600 hover:bg-rose-50"
+                                style={{ borderColor: '#fecdd3' }}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
@@ -2163,6 +2427,85 @@ export default function ProductionPage() {
                     style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
                     Save Contractor
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add / Edit User Modal (Owner Only) */}
+        {showUserModal && (
+          <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">{editingUser ? `Edit User — ${editingUser.name}` : 'Add Staff / Manager User'}</div>
+                  <div className="text-[11px] text-indigo-300">Set PIN login &amp; Edit / Delete / Payment access</div>
+                </div>
+                <button onClick={() => setShowUserModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <div className="p-5 space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">User Name</label>
+                    <input value={usrName} onChange={(e) => setUsrName(e.target.value)} placeholder="e.g. Amit Manager" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">4-Digit PIN</label>
+                    <input value={usrPin} onChange={(e) => setUsrPin(e.target.value)} maxLength={8} placeholder="e.g. 2004" className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Role</label>
+                  <select
+                    value={usrRole}
+                    onChange={(e) => {
+                      const next = e.target.value as 'owner' | 'manager' | 'staff';
+                      setUsrRole(next);
+                      if (next === 'owner') {
+                        setUsrCanEdit(true);
+                        setUsrCanDelete(true);
+                        setUsrCanPay(true);
+                      } else if (next === 'manager') {
+                        setUsrCanEdit(true);
+                        setUsrCanDelete(false);
+                        setUsrCanPay(true);
+                      } else {
+                        setUsrCanEdit(false);
+                        setUsrCanDelete(false);
+                        setUsrCanPay(false);
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs font-semibold rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <option value="owner">Owner (Full Access + User Management)</option>
+                    <option value="manager">Manager (Operations + Configurable Permissions)</option>
+                    <option value="staff">Staff / Floor (Issue &amp; Receive Lots Only)</option>
+                  </select>
+                </div>
+
+                {usrRole !== 'owner' && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border space-y-2.5" style={{ borderColor: '#e5e7eb' }}>
+                    <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Permissions</div>
+                    {[
+                      { label: 'Can Edit (Products & Masters)', val: usrCanEdit, set: setUsrCanEdit },
+                      { label: 'Can Delete (Lots, Products, Payments)', val: usrCanDelete, set: setUsrCanDelete },
+                      { label: 'Can Pay Contractors (Record Payments)', val: usrCanPay, set: setUsrCanPay },
+                    ].map((perm, idx) => (
+                      <label key={idx} className="flex items-center justify-between text-xs font-medium text-slate-700 cursor-pointer">
+                        <span>{perm.label}</span>
+                        <input type="checkbox" checked={perm.val} onChange={(e) => perm.set(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowUserModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                  <button type="button" onClick={handleSaveUser} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    {editingUser ? 'Save Changes' : 'Create User'}
                   </button>
                 </div>
               </div>

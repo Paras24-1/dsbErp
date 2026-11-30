@@ -2,13 +2,16 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-export type UserRole = 'owner' | 'manager' | null;
+export type UserRole = 'owner' | 'manager' | 'staff' | null;
 
-interface AuthUser {
+export interface AuthUser {
+  id?: string;
   name: string;
-  role: 'owner' | 'manager';
+  role: 'owner' | 'manager' | 'staff';
   title: string;
-  pinUsed?: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  canPay: boolean;
   loginTime: string;
 }
 
@@ -16,7 +19,10 @@ interface AuthContextType {
   isAuthenticated: boolean;
   role: UserRole;
   user: AuthUser | null;
-  loginWithPin: (pin: string) => { success: boolean; error?: string; role?: UserRole };
+  canEdit: boolean;
+  canDelete: boolean;
+  canPay: boolean;
+  loginWithPin: (pin: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
   logout: () => void;
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
@@ -25,67 +31,51 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const STORAGE_KEY = 'dsb_erp_auth_session';
+const STORAGE_KEY = 'jobwork_erp_auth_session';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isInitialized, setIsInitialized] = useState(false);
 
   useEffect(() => {
-    // Check localStorage on mount
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed && (parsed.role === 'owner' || parsed.role === 'manager')) {
-          setUser(parsed);
+        if (parsed && (parsed.role === 'owner' || parsed.role === 'manager' || parsed.role === 'staff')) {
+          setUser({
+            ...parsed,
+            canEdit: parsed.role === 'owner' ? true : Boolean(parsed.canEdit),
+            canDelete: parsed.role === 'owner' ? true : Boolean(parsed.canDelete),
+            canPay: parsed.role === 'owner' ? true : Boolean(parsed.canPay),
+          });
         }
       }
     } catch (e) {
       console.error('Error reading auth state from localStorage:', e);
-    } finally {
-      setIsInitialized(true);
     }
   }, []);
 
-  const loginWithPin = (pin: string): { success: boolean; error?: string; role?: UserRole } => {
-    const cleanPin = pin.trim().toLowerCase();
-
-    // Owner credentials (PIN 1984 or owner)
-    if (cleanPin === '1984' || cleanPin === '8484' || cleanPin === 'owner') {
-      const ownerUser: AuthUser = {
-        name: 'Owner',
-        role: 'owner',
-        title: 'Owner & Admin',
-        pinUsed: cleanPin,
-        loginTime: new Date().toISOString()
-      };
-      setUser(ownerUser);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(ownerUser));
-      setIsAuthModalOpen(false);
-      return { success: true, role: 'owner' };
+  const loginWithPin = async (
+    pin: string
+  ): Promise<{ success: boolean; error?: string; role?: UserRole }> => {
+    const cleanPin = pin.trim();
+    try {
+      const res = await fetch('/api/production/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cleanPin }),
+      });
+      const json = await res.json();
+      if (json.success && json.user) {
+        setUser(json.user);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(json.user));
+        return { success: true, role: json.user.role };
+      }
+      return { success: false, error: json.error || 'Invalid PIN code' };
+    } catch {
+      return { success: false, error: 'Connection error while verifying PIN' };
     }
-
-    // Manager credentials (PIN 2004 or 1234 or manager)
-    if (cleanPin === '2004' || cleanPin === '1234' || cleanPin === 'manager' || cleanPin === 'dsbmanager') {
-      const managerUser: AuthUser = {
-        name: 'Factory Production Manager',
-        role: 'manager',
-        title: 'Operations & Dispatch Manager',
-        pinUsed: cleanPin,
-        loginTime: new Date().toISOString()
-      };
-      setUser(managerUser);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(managerUser));
-      setIsAuthModalOpen(false);
-      return { success: true, role: 'manager' };
-    }
-
-    return { 
-      success: false, 
-      error: 'Invalid PIN. Please enter authorized Owner PIN (1984) or Manager PIN (2004).' 
-    };
   };
 
   const logout = () => {
@@ -93,24 +83,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch (e) {
-      console.error('Error removing auth state:', e);
+      console.error(e);
     }
   };
 
-  const openAuthModal = () => setIsAuthModalOpen(true);
-  const closeAuthModal = () => setIsAuthModalOpen(false);
+  const isAuthenticated = !!user;
+  const role: UserRole = user?.role || null;
+  const canEdit = role === 'owner' ? true : Boolean(user?.canEdit);
+  const canDelete = role === 'owner' ? true : Boolean(user?.canDelete);
+  const canPay = role === 'owner' ? true : Boolean(user?.canPay);
 
   return (
     <AuthContext.Provider
       value={{
-        isAuthenticated: !!user,
-        role: user?.role || null,
+        isAuthenticated,
+        role,
         user,
+        canEdit,
+        canDelete,
+        canPay,
         loginWithPin,
         logout,
         isAuthModalOpen,
-        openAuthModal,
-        closeAuthModal
+        openAuthModal: () => setIsAuthModalOpen(true),
+        closeAuthModal: () => setIsAuthModalOpen(false),
       }}
     >
       {children}

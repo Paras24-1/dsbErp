@@ -59,8 +59,8 @@ export default function ErpGate({
     setErrorMsg('');
   };
 
-  const attemptLogin = (pinToTest: string) => {
-    const res = loginWithPin(pinToTest);
+  const attemptLogin = async (pinToTest: string) => {
+    const res = await loginWithPin(pinToTest);
     if (!res.success) {
       setErrorMsg(res.error || 'Invalid PIN code');
       setShake(true);

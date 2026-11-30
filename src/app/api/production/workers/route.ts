@@ -96,3 +96,31 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export async function DELETE(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const paymentId = searchParams.get('payment_id');
+    const contractorId = searchParams.get('contractor_id');
+
+    if (paymentId) {
+      const payments = (await readStore<any[]>(PAYMENTS_KEY, 'payments.json', [])).filter(
+        (p: any) => p.id !== paymentId
+      );
+      await writeStore(PAYMENTS_KEY, 'payments.json', payments);
+      return NextResponse.json({ success: true });
+    }
+
+    if (contractorId) {
+      const workers = (await readStore<any[]>(WORKERS_KEY, 'workers.json', [])).filter(
+        (w: any) => w.id !== contractorId
+      );
+      await writeStore(WORKERS_KEY, 'workers.json', workers);
+      return NextResponse.json({ success: true });
+    }
+
+    return NextResponse.json({ success: false, error: 'Missing id' }, { status: 400 });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
