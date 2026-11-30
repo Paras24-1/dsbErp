@@ -378,6 +378,13 @@ export default function ProductionPage() {
     await fetchData();
   };
 
+  const handleDeleteContractor = async (contractorId: string, name: string) => {
+    if (!canDelete) return;
+    await fetch(`/api/production/workers?contractor_id=${encodeURIComponent(contractorId)}`, { method: 'DELETE' });
+    showToast(`Deleted contractor ${name}`);
+    await fetchData();
+  };
+
   const handleSaveFabric = async () => {
     if (!fabName.trim() || !fabPurchasedMtr) {
       showToast('Enter fabric name and purchased meters');
@@ -1064,13 +1071,24 @@ export default function ProductionPage() {
                             </td>
                             <td className="px-4 py-3 font-bold text-slate-800">₹{lot.wage_earned.toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3">
-                              <button
-                                onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white"
-                                style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                              >
-                                <Plus className="w-3 h-3" /> Receive Pcs
-                              </button>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white"
+                                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                >
+                                  <Plus className="w-3 h-3" /> Receive Pcs
+                                </button>
+                                {canDelete && (
+                                  <button
+                                    onClick={() => handleDeleteLot(lot.lot_no)}
+                                    title="Delete Lot"
+                                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1531,6 +1549,16 @@ export default function ProductionPage() {
                         {isDue && canPay && (
                           <button onClick={() => { setSelectedContractorForPay(c); setPayAmount(String(c.pending_balance)); setShowPayModal(true); }} className="flex-1 py-1.5 text-xs font-semibold rounded-xl text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                             <CreditCard className="w-3 h-3 inline mr-1" />Pay Now
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            onClick={() => handleDeleteContractor(c.id, c.name)}
+                            title="Delete Contractor"
+                            className="px-2.5 py-1.5 rounded-xl border text-rose-500 hover:bg-rose-50"
+                            style={{ borderColor: '#fecdd3' }}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
