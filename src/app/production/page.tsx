@@ -2611,26 +2611,36 @@ export default function ProductionPage() {
                   <button
                     type="button"
                     onClick={async () => {
-                      if (!newContractorName.trim()) return;
-                      const res = await fetch('/api/production/workers', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          action: 'add_contractor',
-                          name: newContractorName,
-                          tailor_count: Number(newContractorTailors) || 8,
-                          location: newContractorLocation || 'Ludhiana',
-                          phone: newContractorPhone,
-                        }),
-                      });
-                      const json = await res.json();
-                      if (json.success) {
-                        setShowAddContractorModal(false);
-                        setNewContractorName('');
-                        setNewContractorLocation('');
-                        setNewContractorPhone('');
-                        showToast(`Added contractor ${json.contractor.name}`);
-                        fetchData();
+                      if (!newContractorName.trim()) {
+                        showToast('Please enter Contractor Name');
+                        return;
+                      }
+                      try {
+                        const res = await fetch('/api/production/workers', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            action: 'add_contractor',
+                            name: newContractorName,
+                            tailor_count: Number(newContractorTailors) || 8,
+                            location: newContractorLocation || 'Ludhiana',
+                            phone: newContractorPhone,
+                          }),
+                        });
+                        const json = await res.json();
+                        if (json.success) {
+                          setShowAddContractorModal(false);
+                          setNewContractorName('');
+                          setNewContractorLocation('');
+                          setNewContractorPhone('');
+                          showToast(`Added contractor ${json.contractor.name}`);
+                          await fetchData();
+                        } else {
+                          showToast(`Error: ${json.error || 'Failed to save contractor'}`);
+                        }
+                      } catch (err) {
+                        console.error('Add contractor error:', err);
+                        showToast('Failed to save contractor. Check connection.');
                       }
                     }}
                     className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold"

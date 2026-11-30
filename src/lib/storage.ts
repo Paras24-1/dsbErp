@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 const prodDir = path.join(process.cwd(), 'src/data/production');
+const tmpDir = '/tmp/jobwork-erp-data';
 
 function getSupabaseConfig() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -22,6 +23,12 @@ function getRedisConfig() {
 }
 
 function readLocalFile<T>(fileName: string, defaultVal: T): T {
+  const tmpPath = path.join(tmpDir, fileName);
+  if (process.env.VERCEL && fs.existsSync(tmpPath)) {
+    try {
+      return JSON.parse(fs.readFileSync(tmpPath, 'utf-8')) as T;
+    } catch {}
+  }
   const filePath = path.join(prodDir, fileName);
   if (!fs.existsSync(filePath)) return defaultVal;
   try {
@@ -32,9 +39,10 @@ function readLocalFile<T>(fileName: string, defaultVal: T): T {
 }
 
 function writeLocalFile<T>(fileName: string, data: T): void {
-  const filePath = path.join(prodDir, fileName);
-  if (!fs.existsSync(prodDir)) {
-    fs.mkdirSync(prodDir, { recursive: true });
+  const targetDir = process.env.VERCEL ? tmpDir : prodDir;
+  const filePath = path.join(targetDir, fileName);
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true });
   }
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
 }
