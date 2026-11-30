@@ -93,6 +93,7 @@ interface CustomProduct {
   wholesale_rate: number;
   image: string;
   notes: string;
+  default_fabric_id?: string;
 }
 
 interface ErpUser {
@@ -180,6 +181,7 @@ export default function ProductionPage() {
   const [prodWholesaleRate, setProdWholesaleRate] = useState('');
   const [prodImage, setProdImage] = useState('');
   const [prodNotes, setProdNotes] = useState('');
+  const [prodDefaultFabricId, setProdDefaultFabricId] = useState('');
   const [prodSearch, setProdSearch] = useState('');
   const prodImageInputRef = useRef<HTMLInputElement>(null);
 
@@ -517,6 +519,7 @@ export default function ProductionPage() {
       code: p.code,
       rate: p.job_work_rate,
       size: p.sizes,
+      default_fabric_id: p.default_fabric_id || '',
     }));
   }, [customProducts]);
 
@@ -531,6 +534,7 @@ export default function ProductionPage() {
     setProdWholesaleRate('');
     setProdImage('');
     setProdNotes('');
+    setProdDefaultFabricId(fabrics[0]?.id || '');
     setShowProductModal(true);
   };
 
@@ -545,6 +549,7 @@ export default function ProductionPage() {
     setProdWholesaleRate(String(p.wholesale_rate));
     setProdImage(p.image);
     setProdNotes(p.notes || '');
+    setProdDefaultFabricId(p.default_fabric_id || '');
     setShowProductModal(true);
   };
 
@@ -576,6 +581,7 @@ export default function ProductionPage() {
         wholesale_rate: Number(prodWholesaleRate) || 0,
         image: prodImage,
         notes: prodNotes,
+        default_fabric_id: prodDefaultFabricId,
       };
       const res = await fetch('/api/production/products', {
         method: editingProduct ? 'PATCH' : 'POST',
@@ -607,6 +613,10 @@ export default function ProductionPage() {
     if (contractors.length > 0 && !contractors.some((c) => c.id === newLotContractorId)) {
       setNewLotContractorId(contractors[0].id);
     }
+    const availableFab = fabrics.find((f) => f.remaining_mtr > 0) || fabrics[0];
+    if (availableFab && !newLotFabricId) {
+      setNewLotFabricId(availableFab.id);
+    }
     setShowAddLotModal(true);
   };
 
@@ -633,6 +643,19 @@ export default function ProductionPage() {
     const lotNum = Number(newLotNo) || 101;
     const selectedFabric = fabrics.find((f) => f.id === newLotFabricId);
     const consumedMtr = Number(newLotFabricMtr) || 0;
+
+    if (!selectedFabric) {
+      showToast('Lack of fabric! Please purchase/select a fabric in stock before issuing a lot.');
+      return;
+    }
+    if (consumedMtr <= 0) {
+      showToast('Enter fabric meters (mtr) consumed for cutting this lot.');
+      return;
+    }
+    if (consumedMtr > selectedFabric.remaining_mtr) {
+      showToast(`Lack of fabric stock! Only ${selectedFabric.remaining_mtr} mtr of "${selectedFabric.fabric_name}" left.`);
+      return;
+    }
 
     setIsSavingLot(true);
     try {
@@ -1834,13 +1857,22 @@ export default function ProductionPage() {
                     style={{ borderColor: '#e5e7eb' }}
                   />
                 </div>
-                <button
-                  onClick={openAddProduct}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
-                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                >
-                  <Plus className="w-4 h-4" /> Add New Product
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowFabricModal(true)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                  >
+                    <Layers className="w-4 h-4" /> Create Fabric
+                  </button>
+                  <button
+                    onClick={openAddProduct}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    <Plus className="w-4 h-4" /> Add New Product
+                  </button>
+                </div>
               </div>
 
               {customProducts.length === 0 ? (
@@ -2390,6 +2422,7 @@ export default function ProductionPage() {
                             setNewLotCode(p.code);
                             setNewLotRate(String(p.rate));
                             setNewLotSize(p.size);
+                            if (p.default_fabric_id) setNewLotFabricId(p.default_fabric_id);
                           }}
                           className="text-[10px] font-bold px-2.5 py-1 rounded-lg border transition"
                           style={{
@@ -2459,38 +2492,75 @@ export default function ProductionPage() {
                   </div>
                 </div>
 
-                {fabrics.length > 0 && (
-                  <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                    <div className="col-span-2">
-                      <label className="text-[11px] font-bold text-emerald-900 mb-1 block">Consume from Fabric Stock (Optional)</label>
-                      <select
-                        value={newLotFabricId}
-                        onChange={(e) => setNewLotFabricId(e.target.value)}
-                        className="w-full px-3 py-2 text-xs rounded-xl border bg-white"
-                        style={{ borderColor: '#a7f3d0' }}
-                      >
-                        <option value="">-- None / No fabric deduction --</option>
-                        {fabrics.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} mtr left)
-                          </option>
-                        ))}
-                      </select>
+                {/* Fabric Selection & Meters Used (Required for Cutting) */}
+                {(() => {
+                  const chosenFab = fabrics.find((f) => f.id === newLotFabricId);
+                  const reqMtr = Number(newLotFabricMtr) || 0;
+                  const isLackOfStock =
+                    fabrics.length === 0 ||
+                    !chosenFab ||
+                    chosenFab.remaining_mtr <= 0 ||
+                    reqMtr > chosenFab.remaining_mtr;
+
+                  return (
+                    <div className="space-y-2">
+                      {fabrics.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs text-rose-700">
+                          <span className="font-bold">Lack of Fabric: No fabric in stock to cut!</span>
+                          <button
+                            type="button"
+                            onClick={() => { setShowAddLotModal(false); setShowFabricModal(true); }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold text-[11px] whitespace-nowrap"
+                          >
+                            + Purchase Fabric
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-3 p-3 rounded-xl border" style={{ background: isLackOfStock && reqMtr > 0 ? '#fef2f2' : '#f0fdf4', borderColor: isLackOfStock && reqMtr > 0 ? '#fecaca' : '#a7f3d0' }}>
+                          <div className="col-span-2">
+                            <label className="text-[11px] font-bold text-slate-800 mb-1 block">Fabric to Cut</label>
+                            <select
+                              value={newLotFabricId}
+                              onChange={(e) => setNewLotFabricId(e.target.value)}
+                              className="w-full px-3 py-2 text-xs rounded-xl border bg-white font-semibold"
+                              style={{ borderColor: '#cbd5e1' }}
+                            >
+                              <option value="">-- Select Fabric Roll --</option>
+                              {fabrics.map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} mtr in stock)
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[11px] font-bold text-slate-800 mb-1 block">Meters (mtr)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={newLotFabricMtr}
+                              onChange={(e) => setNewLotFabricMtr(e.target.value)}
+                              placeholder="e.g. 1000"
+                              className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white"
+                              style={{ borderColor: '#cbd5e1' }}
+                            />
+                          </div>
+                          {chosenFab && chosenFab.remaining_mtr <= 0 && (
+                            <div className="col-span-3 text-[11px] font-bold text-rose-600">
+                              Lack of fabric stock: &ldquo;{chosenFab.fabric_name}&rdquo; has 0 mtr left!
+                            </div>
+                          )}
+                          {chosenFab && chosenFab.remaining_mtr > 0 && reqMtr > chosenFab.remaining_mtr && (
+                            <div className="col-span-3 text-[11px] font-bold text-rose-600">
+                              Lack of fabric stock: Only {chosenFab.remaining_mtr.toLocaleString('en-IN')} mtr left, cannot cut {reqMtr.toLocaleString('en-IN')} mtr!
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-emerald-900 mb-1 block">Used (mtr)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={newLotFabricMtr}
-                        onChange={(e) => setNewLotFabricMtr(e.target.value)}
-                        placeholder="e.g. 1000"
-                        className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white"
-                        style={{ borderColor: '#a7f3d0' }}
-                      />
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Live Summary */}
                 <div className="p-3 rounded-xl bg-indigo-50 flex items-center justify-between text-xs">
@@ -2629,6 +2699,23 @@ export default function ProductionPage() {
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Wholesale Rate (₹/pc)</label>
                     <input type="number" value={prodWholesaleRate} onChange={(e) => setProdWholesaleRate(e.target.value)} className="w-full px-3 py-2 text-sm font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
                   </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-700">Default Fabric (Optional)</label>
+                    <button type="button" onClick={() => setShowFabricModal(true)} className="text-[11px] font-bold text-emerald-600 hover:underline">
+                      + Create New Fabric
+                    </button>
+                  </div>
+                  <select value={prodDefaultFabricId} onChange={(e) => setProdDefaultFabricId(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
+                    <option value="">-- Select Fabric --</option>
+                    {fabrics.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} mtr left)
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>

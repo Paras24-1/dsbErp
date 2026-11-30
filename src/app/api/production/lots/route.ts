@@ -33,6 +33,32 @@ export async function POST(req: Request) {
         given_qty: Number(body.given_qty ?? body.pieces) || 0,
         received_qty: Number(body.received_qty ?? 0) || 0,
       };
+
+      // Validate fabric stock if fabric_id & fabric_consumed_mtr are provided
+      if (single.fabric_id && Number(single.fabric_consumed_mtr) > 0) {
+        const fabrics = await readStore<any[]>('jobwork:fabric', 'fabric.json', []);
+        const fab = fabrics.find((f: any) => f.id === single.fabric_id);
+        if (!fab) {
+          return NextResponse.json(
+            { success: false, error: 'Selected fabric not found in stock.' },
+            { status: 400 }
+          );
+        }
+        const alreadyConsumed = existing
+          .filter((l: any) => l.fabric_id === fab.id)
+          .reduce((s: number, l: any) => s + (Number(l.fabric_consumed_mtr) || 0), 0);
+        const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - alreadyConsumed);
+        if (Number(single.fabric_consumed_mtr) > remaining) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: `Lack of fabric stock! Only ${remaining} mtr of "${fab.fabric_name}" left in stock.`,
+            },
+            { status: 400 }
+          );
+        }
+      }
+
       const updated = [single, ...existing];
       await writeStore(KEY, FILE, updated);
       return NextResponse.json({ success: true, lot: single });
