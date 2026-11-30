@@ -36,6 +36,23 @@ interface LotRow {
   status?: 'cutting' | 'stitching' | 'verified' | 'bagged';
   split_part?: string | null;
   is_split?: boolean;
+  fabric_id?: string;
+  fabric_name?: string;
+  fabric_consumed_mtr?: number;
+}
+
+interface FabricBatch {
+  id: string;
+  date: string;
+  fabric_name: string;
+  supplier: string;
+  purchased_mtr: number;
+  consumed_mtr: number;
+  remaining_mtr: number;
+  rate_per_mtr: number;
+  total_cost: number;
+  notes: string;
+  lots_used?: Array<{ lot_no: number; contractor: string; mtr: number; date: string }>;
 }
 
 interface ContractorStat {
@@ -95,6 +112,7 @@ const NAV_ITEMS = [
   { id: 'kanban', label: 'Stage Board', icon: LayoutGrid },
   { id: 'wages', label: 'Contractors', icon: Wallet },
   { id: 'daybook', label: 'Day Book & Parchi', icon: Calendar },
+  { id: 'fabric', label: 'Fabric Stock', icon: Layers },
   { id: 'products', label: 'Product Master', icon: Shirt },
   { id: 'scanner', label: 'AI Scanner', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -112,7 +130,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'products' | 'analytics' | 'assistant' | 'users'
+    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'products' | 'analytics' | 'assistant' | 'users'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -121,9 +139,18 @@ export default function ProductionPage() {
   const [contractors, setContractors] = useState<ContractorStat[]>([]);
   const [payments, setPayments] = useState<PaymentItem[]>([]);
   const [customProducts, setCustomProducts] = useState<CustomProduct[]>([]);
+  const [fabrics, setFabrics] = useState<FabricBatch[]>([]);
   const [erpUsers, setErpUsers] = useState<ErpUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+
+  // Fabric Stock Modal
+  const [showFabricModal, setShowFabricModal] = useState(false);
+  const [fabName, setFabName] = useState('');
+  const [fabSupplier, setFabSupplier] = useState('');
+  const [fabPurchasedMtr, setFabPurchasedMtr] = useState('');
+  const [fabRatePerMtr, setFabRatePerMtr] = useState('');
+  const [fabNotes, setFabNotes] = useState('');
 
   // Users Management Modal
   const [showUserModal, setShowUserModal] = useState(false);
@@ -186,6 +213,8 @@ export default function ProductionPage() {
   const [newLotSize, setNewLotSize] = useState('M / L / XL');
   const [newLotColour, setNewLotColour] = useState('');
   const [newLotFactory, setNewLotFactory] = useState('UNIT-A');
+  const [newLotFabricId, setNewLotFabricId] = useState('');
+  const [newLotFabricMtr, setNewLotFabricMtr] = useState('');
   const [isSavingLot, setIsSavingLot] = useState(false);
 
   // Payment Modal
@@ -226,11 +255,12 @@ export default function ProductionPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [lotsRes, workersRes, prodsRes, usersRes] = await Promise.all([
+      const [lotsRes, workersRes, prodsRes, usersRes, fabRes] = await Promise.all([
         fetch('/api/production/lots').then((r) => r.json()),
         fetch('/api/production/workers').then((r) => r.json()),
         fetch('/api/production/products').then((r) => r.json()),
         fetch('/api/production/users').then((r) => r.json()),
+        fetch('/api/production/fabric').then((r) => r.json()),
       ]);
       if (lotsRes.success) setLots(lotsRes.lots);
       if (workersRes.success) {
@@ -239,6 +269,7 @@ export default function ProductionPage() {
       }
       if (prodsRes.success) setCustomProducts(prodsRes.products || []);
       if (usersRes.success) setErpUsers(usersRes.users || []);
+      if (fabRes.success) setFabrics(fabRes.fabrics || []);
     } catch (err) {
       console.error('Fetch error:', err);
     } finally {
@@ -334,6 +365,42 @@ export default function ProductionPage() {
     if (!canDelete) return;
     await fetch(`/api/production/workers?payment_id=${encodeURIComponent(paymentId)}`, { method: 'DELETE' });
     showToast(`Deleted payment ${paymentId}`);
+    await fetchData();
+  };
+
+  const handleSaveFabric = async () => {
+    if (!fabName.trim() || !fabPurchasedMtr) {
+      showToast('Enter fabric name and purchased meters');
+      return;
+    }
+    const res = await fetch('/api/production/fabric', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fabric_name: fabName,
+        supplier: fabSupplier,
+        purchased_mtr: Number(fabPurchasedMtr) || 0,
+        rate_per_mtr: Number(fabRatePerMtr) || 0,
+        notes: fabNotes,
+      }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      setShowFabricModal(false);
+      setFabName('');
+      setFabSupplier('');
+      setFabPurchasedMtr('');
+      setFabRatePerMtr('');
+      setFabNotes('');
+      showToast(`Added ${json.fabric.purchased_mtr} mtr of ${json.fabric.fabric_name} to stock!`);
+      await fetchData();
+    }
+  };
+
+  const handleDeleteFabric = async (id: string, name: string) => {
+    if (!canDelete) return;
+    await fetch(`/api/production/fabric?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    showToast(`Deleted fabric ${name}`);
     await fetchData();
   };
 
@@ -530,6 +597,8 @@ export default function ProductionPage() {
     const given = Math.max(1, Number(newLotGiven) || 0);
     const rate = Math.max(0, Number(newLotRate) || 0);
     const lotNum = Number(newLotNo) || 101;
+    const selectedFabric = fabrics.find((f) => f.id === newLotFabricId);
+    const consumedMtr = Number(newLotFabricMtr) || 0;
 
     setIsSavingLot(true);
     try {
@@ -552,6 +621,13 @@ export default function ProductionPage() {
         stitching_rate: rate,
         wage_earned: 0,
         status: 'cutting',
+        ...(selectedFabric && consumedMtr > 0
+          ? {
+              fabric_id: selectedFabric.id,
+              fabric_name: selectedFabric.fabric_name,
+              fabric_consumed_mtr: consumedMtr,
+            }
+          : {}),
       };
 
       const res = await fetch('/api/production/lots', {
@@ -672,6 +748,7 @@ export default function ProductionPage() {
     scanner: { title: 'AI Challan & Register Scanner', subtitle: 'Scan job-work register with Gemini Vision' },
     wages: { title: 'Contractors & Payments', subtitle: `${contractors.length} contractors · ₹${totalWagesPending.toLocaleString('en-IN')} payment due` },
     daybook: { title: 'Daily Day Book & Payment History', subtitle: `${payments.length} payments · ${lots.length} lots · Printable Payment Parchi` },
+    fabric: { title: 'Fabric Stock & Lot Consumption', subtitle: `${fabrics.reduce((s, f) => s + f.remaining_mtr, 0).toLocaleString('en-IN')} mtr available in stock` },
     products: { title: 'Product Master (Self-Service Catalog)', subtitle: `${customProducts.length} products · Manage rates, GSM, sizes & photos` },
     analytics: { title: 'Contractor Analytics', subtitle: 'Pending pieces & output breakdown across contractors' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
@@ -1587,6 +1664,106 @@ export default function ProductionPage() {
           )}
 
           {/* ══════════════════════════════════════════════════════════════════
+              VIEW: FABRIC STOCK & LOT CONSUMPTION
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'fabric' && (
+            <div className="px-6 pb-8 pt-4 space-y-5">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {[
+                  { label: 'Total Purchased', value: `${fabrics.reduce((s, f) => s + f.purchased_mtr, 0).toLocaleString('en-IN')} mtr`, color: '#6366f1', bg: '#eef2ff' },
+                  { label: 'Consumed in Lots', value: `${fabrics.reduce((s, f) => s + f.consumed_mtr, 0).toLocaleString('en-IN')} mtr`, color: '#f59e0b', bg: '#fffbeb' },
+                  { label: 'In Stock (Remaining)', value: `${fabrics.reduce((s, f) => s + f.remaining_mtr, 0).toLocaleString('en-IN')} mtr`, color: '#10b981', bg: '#f0fdf4' },
+                  { label: 'Purchase Value', value: `₹${fabrics.reduce((s, f) => s + (Number(f.total_cost) || 0), 0).toLocaleString('en-IN')}`, color: '#8b5cf6', bg: '#f5f3ff' },
+                ].map((s, i) => (
+                  <div key={i} className="rounded-2xl p-4 border bg-white" style={{ borderColor: '#e5e7eb' }}>
+                    <div className="text-xs text-slate-500 font-medium">{s.label}</div>
+                    <div className="text-xl font-black mt-1" style={{ color: s.color }}>{s.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-semibold text-slate-500">Purchase fabric rolls and track automatic meter deductions per job-work lot</div>
+                <button
+                  onClick={() => setShowFabricModal(true)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                >
+                  <Plus className="w-4 h-4" /> Purchase Fabric
+                </button>
+              </div>
+
+              {fabrics.length === 0 ? (
+                <div className="rounded-2xl border p-12 bg-white text-center space-y-3" style={{ borderColor: '#e5e7eb' }}>
+                  <Layers className="w-10 h-10 text-indigo-400 mx-auto" />
+                  <div className="text-sm font-bold text-slate-900">No Fabric Stock Added Yet</div>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">Add a fabric purchase (e.g. 5,000 mtr). When you issue lots and enter meters consumed, remaining stock updates automatically.</p>
+                  <button onClick={() => setShowFabricModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    <Plus className="w-4 h-4" /> Add First Fabric Purchase
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {fabrics.map((f) => {
+                    const pctLeft = f.purchased_mtr > 0 ? Math.round((f.remaining_mtr / f.purchased_mtr) * 100) : 0;
+                    return (
+                      <div key={f.id} className="rounded-2xl border p-5 bg-white space-y-3" style={{ borderColor: '#e5e7eb', borderLeft: `4px solid ${f.remaining_mtr > 0 ? '#10b981' : '#f59e0b'}` }}>
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-slate-900 text-white">{f.id}</span>
+                              <span className="text-xs text-slate-400">{f.date}</span>
+                            </div>
+                            <div className="text-base font-black text-slate-900 mt-1">{f.fabric_name}</div>
+                            {f.supplier && <div className="text-xs text-slate-500">Supplier: {f.supplier}</div>}
+                          </div>
+                          <div className="text-right">
+                            <span className="text-xs font-black px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {f.remaining_mtr.toLocaleString('en-IN')} mtr in stock
+                            </span>
+                            {f.rate_per_mtr > 0 && <div className="text-[11px] text-slate-400 mt-1">₹{f.rate_per_mtr}/mtr</div>}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-xs text-slate-600 mb-1">
+                            <span>Purchased: <b>{f.purchased_mtr.toLocaleString('en-IN')} mtr</b> · Consumed: <b className="text-amber-600">{f.consumed_mtr.toLocaleString('en-IN')} mtr</b></span>
+                            <span className="font-bold text-emerald-600">{pctLeft}% left</span>
+                          </div>
+                          <div className="h-2 rounded-full overflow-hidden bg-slate-100">
+                            <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pctLeft}%` }} />
+                          </div>
+                        </div>
+
+                        {f.lots_used && f.lots_used.length > 0 && (
+                          <div className="pt-1">
+                            <div className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Lot-wise Consumption</div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {f.lots_used.map((lu, idx) => (
+                                <span key={idx} className="text-[10px] font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                  Lot #{lu.lot_no} ({lu.contractor}): <b>{lu.mtr} mtr</b>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {canDelete && (
+                          <div className="flex justify-end pt-1">
+                            <button onClick={() => handleDeleteFabric(f.id, f.fabric_name)} className="text-[11px] font-semibold text-rose-500 hover:text-rose-700 flex items-center gap-1">
+                              <Trash2 className="w-3 h-3" /> Delete Batch
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
               VIEW: SELF-SERVICE PRODUCT MASTER
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'products' && (
@@ -2214,6 +2391,39 @@ export default function ProductionPage() {
                   </div>
                 </div>
 
+                {fabrics.length > 0 && (
+                  <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                    <div className="col-span-2">
+                      <label className="text-[11px] font-bold text-emerald-900 mb-1 block">Consume from Fabric Stock (Optional)</label>
+                      <select
+                        value={newLotFabricId}
+                        onChange={(e) => setNewLotFabricId(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-xl border bg-white"
+                        style={{ borderColor: '#a7f3d0' }}
+                      >
+                        <option value="">-- None / No fabric deduction --</option>
+                        {fabrics.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} mtr left)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-emerald-900 mb-1 block">Used (mtr)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={newLotFabricMtr}
+                        onChange={(e) => setNewLotFabricMtr(e.target.value)}
+                        placeholder="e.g. 1000"
+                        className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white"
+                        style={{ borderColor: '#a7f3d0' }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {/* Live Summary */}
                 <div className="p-3 rounded-xl bg-indigo-50 flex items-center justify-between text-xs">
                   <span>
@@ -2506,6 +2716,51 @@ export default function ProductionPage() {
                   <button type="button" onClick={() => setShowUserModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
                   <button type="button" onClick={handleSaveUser} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                     {editingUser ? 'Save Changes' : 'Create User'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Purchase Fabric Modal */}
+        {showFabricModal && (
+          <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Purchase Fabric Stock</div>
+                  <div className="text-[11px] text-emerald-300">Auto-deducts meters as you issue job-work lots</div>
+                </div>
+                <button onClick={() => setShowFabricModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <div className="p-5 space-y-3.5">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Fabric Name / Quality</label>
+                  <input value={fabName} onChange={(e) => setFabName(e.target.value)} placeholder="e.g. 270 GSM Cotton Fleece Black" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Purchased Qty (mtr)</label>
+                    <input type="number" min={1} value={fabPurchasedMtr} onChange={(e) => setFabPurchasedMtr(e.target.value)} placeholder="e.g. 5000" className="w-full px-3 py-2 text-sm font-black rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Rate (₹/mtr)</label>
+                    <input type="number" min={0} value={fabRatePerMtr} onChange={(e) => setFabRatePerMtr(e.target.value)} placeholder="e.g. 145" className="w-full px-3 py-2 text-sm font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Supplier / Mill Name</label>
+                  <input value={fabSupplier} onChange={(e) => setFabSupplier(e.target.value)} placeholder="Optional supplier name…" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
+                  <input value={fabNotes} onChange={(e) => setFabNotes(e.target.value)} placeholder="Bill #, roll count, etc." className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowFabricModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                  <button type="button" onClick={handleSaveFabric} className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
+                    Add to Stock
                   </button>
                 </div>
               </div>
