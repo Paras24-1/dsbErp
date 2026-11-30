@@ -243,68 +243,68 @@ export default function ErpGate({
   return (
     <div>
       {/* Top ERP Operational Bar */}
-      <aside aria-label="ERP Operational Status" className="bg-slate-950 text-white border-b border-slate-800 px-4 py-2 text-xs">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <aside aria-label="ERP Operational Status" className="bg-slate-950 text-white border-b border-slate-800 px-3 sm:px-4 py-1.5 sm:py-2 text-xs print:hidden">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 overflow-x-auto whitespace-nowrap">
           {/* User & Role Badge */}
-          <div className="flex items-center space-x-2">
-            <div className={`w-2.5 h-2.5 rounded-full ${role === 'owner' ? 'bg-amber-400' : 'bg-emerald-400'} animate-pulse`} />
-            <span className="font-extrabold text-slate-200">
-              {role === 'owner' ? '👑 OWNER PORTAL' : '👔 FACTORY MANAGER'}
+          <div className="flex items-center space-x-2 flex-shrink-0">
+            <div className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full ${role === 'owner' ? 'bg-amber-400' : 'bg-emerald-400'} animate-pulse`} />
+            <span className="font-extrabold text-slate-200 text-[11px] sm:text-xs">
+              {role === 'owner' ? '👑 OWNER' : '👔 MANAGER'}
             </span>
-            <span className="text-slate-500">•</span>
+            <span className="text-slate-500 hidden sm:inline">•</span>
             <span className="text-slate-400 hidden sm:inline">{user?.name}</span>
           </div>
 
           {/* Quick Internal Navigation */}
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
             <Link
               href="/production"
-              className={`px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
-                pageTitle.includes('Production')
+              className={`px-2 sm:px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
+                pageTitle.includes('Production') || pageTitle.includes('Job-Work')
                   ? 'bg-amber-500 text-slate-950'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
               <Factory className="w-3.5 h-3.5" />
-              <span>Factory Production</span>
+              <span>Production</span>
             </Link>
 
             <Link
               href="/dispatch"
-              className={`px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
+              className={`px-2 sm:px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
                 pageTitle.includes('Dispatch') || pageTitle.includes('Accounts')
                   ? 'bg-amber-500 text-slate-950'
                   : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
               <Truck className="w-3.5 h-3.5" />
-              <span>Dispatch & Accounts</span>
+              <span>Dispatch</span>
             </Link>
 
             {role === 'owner' && (
               <Link
                 href="/admin"
-                className={`px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
+                className={`px-2 sm:px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
                   pageTitle.includes('Admin')
                     ? 'bg-amber-500 text-slate-950'
                     : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                 }`}
               >
                 <Settings className="w-3.5 h-3.5" />
-                <span>Owner Admin</span>
+                <span className="hidden sm:inline">Owner Admin</span>
               </Link>
             )}
           </div>
 
           {/* Exit / Lock Button */}
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center space-x-2 flex-shrink-0">
             <button
               onClick={logout}
-              className="flex items-center space-x-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2.5 py-1 rounded-md font-bold transition"
+              className="flex items-center space-x-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2 sm:px-2.5 py-1 rounded-md font-bold transition"
               title="Lock ERP session"
             >
               <LogOut className="w-3 h-3" />
-              <span>Lock ERP</span>
+              <span>Lock</span>
             </button>
           </div>
         </div>
