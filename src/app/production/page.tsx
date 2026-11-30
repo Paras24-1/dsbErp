@@ -1546,8 +1546,12 @@ export default function ProductionPage() {
                           <div className="text-[10px] text-slate-400">Paid</div>
                         </div>
                         <div className="rounded-xl py-2 bg-slate-50">
-                          <div className="text-xs font-black" style={{ color: isDue ? '#f59e0b' : '#10b981' }}>₹{Math.max(0, c.pending_balance).toLocaleString('en-IN')}</div>
-                          <div className="text-[10px] text-slate-400">Due</div>
+                          <div className="text-xs font-black" style={{ color: c.pending_balance > 0 ? '#f59e0b' : c.pending_balance < 0 ? '#0284c7' : '#10b981' }}>
+                            ₹{Math.abs(c.pending_balance).toLocaleString('en-IN')}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {c.pending_balance < 0 ? 'Advance' : 'Due'}
+                          </div>
                         </div>
                       </div>
 
@@ -1569,9 +1573,18 @@ export default function ProductionPage() {
                             <Plus className="w-3 h-3 inline mr-1" />Receive
                           </button>
                         )}
-                        {isDue && canPay && (
-                          <button onClick={() => { setSelectedContractorForPay(c); setPayAmount(String(c.pending_balance)); setShowPayModal(true); }} className="flex-1 py-1.5 text-xs font-semibold rounded-xl text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
-                            <CreditCard className="w-3 h-3 inline mr-1" />Pay Now
+                        {canPay && (
+                          <button
+                            onClick={() => {
+                              setSelectedContractorForPay(c);
+                              setPayAmount(c.pending_balance > 0 ? String(c.pending_balance) : '');
+                              setPayNotes('');
+                              setShowPayModal(true);
+                            }}
+                            className="flex-1 py-1.5 text-xs font-semibold rounded-xl text-white"
+                            style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                          >
+                            <CreditCard className="w-3 h-3 inline mr-1" />Pay
                           </button>
                         )}
                         {canDelete && (
@@ -2246,11 +2259,25 @@ export default function ProductionPage() {
               <div className="p-5 space-y-4">
                 <div className="p-3 rounded-xl bg-indigo-50">
                   <div className="text-sm font-bold text-slate-900">{selectedContractorForPay.name}</div>
-                  <div className="text-xs text-indigo-600 font-semibold">Payment Due: ₹{Math.max(0, selectedContractorForPay.pending_balance).toLocaleString('en-IN')}</div>
+                  <div className="text-xs text-indigo-600 font-semibold">
+                    {selectedContractorForPay.pending_balance > 0
+                      ? `Payment Due: ₹${selectedContractorForPay.pending_balance.toLocaleString('en-IN')}`
+                      : selectedContractorForPay.pending_balance < 0
+                        ? `Advance Paid: ₹${Math.abs(selectedContractorForPay.pending_balance).toLocaleString('en-IN')}`
+                        : 'Current Balance: ₹0 (On-Account / Advance)'}
+                  </div>
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Amount (₹)</label>
-                  <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="w-full px-3 py-2.5 text-sm rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  <input
+                    type="number"
+                    min="1"
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    placeholder="Enter any amount (e.g. 5000)"
+                    className="w-full px-3 py-2.5 text-sm rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Mode</label>
@@ -2327,10 +2354,29 @@ export default function ProductionPage() {
                     <div className="text-[10px] text-slate-500">Pending Balance</div>
                   </div>
                   <div className="rounded-xl p-3 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
-                    <div className="text-sm font-black text-emerald-600">₹{Math.max(0, passbookContractor.pending_balance).toLocaleString('en-IN')}</div>
-                    <div className="text-[10px] text-slate-500">Payment Due</div>
+                    <div className="text-sm font-black" style={{ color: passbookContractor.pending_balance < 0 ? '#0284c7' : '#059669' }}>
+                      ₹{Math.abs(passbookContractor.pending_balance).toLocaleString('en-IN')}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {passbookContractor.pending_balance < 0 ? 'Advance Paid' : 'Payment Due'}
+                    </div>
                   </div>
                 </div>
+                {canPay && (
+                  <button
+                    onClick={() => {
+                      setShowPassbookModal(false);
+                      setSelectedContractorForPay(passbookContractor);
+                      setPayAmount(passbookContractor.pending_balance > 0 ? String(passbookContractor.pending_balance) : '');
+                      setPayNotes('');
+                      setShowPayModal(true);
+                    }}
+                    className="w-full py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    <CreditCard className="w-3.5 h-3.5" /> Pay {passbookContractor.name} (Any Amount)
+                  </button>
+                )}
                 <div className="rounded-xl overflow-hidden border max-h-64 overflow-y-auto" style={{ borderColor: '#e5e7eb' }}>
                   {lots.filter((l) => l.worker_name === passbookContractor.name).map((lot, i) => {
                     const p = getPending(lot);
