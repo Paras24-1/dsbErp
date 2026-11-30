@@ -536,8 +536,7 @@ export default function SalesDispatchAccountingPage() {
             )}
 
             {[
-              { href: '/production', label: 'Factory ERP', icon: Factory },
-              { href: '/', label: 'Showroom', icon: Store },
+              { href: '/production', label: 'Job-Work ERP', icon: Factory },
             ].map(({ href, label, icon: Icon }) => (
               <Link
                 key={href}

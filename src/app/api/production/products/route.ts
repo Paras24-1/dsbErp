@@ -26,7 +26,7 @@ export async function POST(req: Request) {
       sizes: body.sizes || 'M / L / XL',
       job_work_rate: Number(body.job_work_rate) || 0,
       wholesale_rate: Number(body.wholesale_rate) || 0,
-      image: body.image || '/products/gents_foma_heavy/page_2_main.jpeg',
+      image: body.image || '',
       notes: body.notes || '',
     };
     products.unshift(newProduct);

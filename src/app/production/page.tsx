@@ -122,9 +122,9 @@ export default function ProductionPage() {
   const [prodCategory, setProdCategory] = useState('Gents');
   const [prodGsm, setProdGsm] = useState('270 GSM');
   const [prodSizes, setProdSizes] = useState('M / L / XL');
-  const [prodJobRate, setProdJobRate] = useState('38');
-  const [prodWholesaleRate, setProdWholesaleRate] = useState('385');
-  const [prodImage, setProdImage] = useState('/products/gents_foma_heavy/page_2_main.jpeg');
+  const [prodJobRate, setProdJobRate] = useState('');
+  const [prodWholesaleRate, setProdWholesaleRate] = useState('');
+  const [prodImage, setProdImage] = useState('');
   const [prodNotes, setProdNotes] = useState('');
   const [prodSearch, setProdSearch] = useState('');
   const prodImageInputRef = useRef<HTMLInputElement>(null);
@@ -135,7 +135,7 @@ export default function ProductionPage() {
   const [groupBy, setGroupBy] = useState<'none' | 'worker' | 'master' | 'factory' | 'status'>('none');
 
   // Scanner
-  const [registerImage, setRegisterImage] = useState<string>('/lot-register-sample-upright.jpg');
+  const [registerImage, setRegisterImage] = useState<string>('');
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [rotation, setRotation] = useState<number>(0);
   const [extractedRows, setExtractedRows] = useState<LotRow[]>([]);
@@ -152,12 +152,12 @@ export default function ProductionPage() {
   // Manual Add Lot Modal
   const [showAddLotModal, setShowAddLotModal] = useState(false);
   const [newLotNo, setNewLotNo] = useState('');
-  const [newLotContractorId, setNewLotContractorId] = useState('C01');
-  const [newLotCode, setNewLotCode] = useState('34 AOBF HOODIE');
-  const [newLotGiven, setNewLotGiven] = useState('200');
-  const [newLotRate, setNewLotRate] = useState('38');
-  const [newLotSize, setNewLotSize] = useState('L / XL');
-  const [newLotColour, setNewLotColour] = useState('BLACK / NAVY');
+  const [newLotContractorId, setNewLotContractorId] = useState('');
+  const [newLotCode, setNewLotCode] = useState('');
+  const [newLotGiven, setNewLotGiven] = useState('');
+  const [newLotRate, setNewLotRate] = useState('');
+  const [newLotSize, setNewLotSize] = useState('M / L / XL');
+  const [newLotColour, setNewLotColour] = useState('');
   const [newLotFactory, setNewLotFactory] = useState('UNIT-A');
   const [isSavingLot, setIsSavingLot] = useState(false);
 
@@ -183,7 +183,7 @@ export default function ProductionPage() {
   const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'bot'; text: string; time: string }>>([
     {
       sender: 'bot',
-      text: '🙏 Namaste! I am your Job-Work & Contractor AI Assistant.\n\nI track all 12 job-work contractors, pieces given vs received back, pending balances, and contractor payments.\n\nAsk me anything:\n• "Ramesh Job Works"\n• "Sharma Stitching Unit pending"\n• "Lot 401 details"\n• "Show pending contractor dues"',
+      text: 'Namaste! I am your JobWork Pro AI Assistant.\n\nOnce you add contractors and issue lots, ask me anything:\n• "Show pending contractor dues"\n• "Pending job work summary"\n• "Top contractors"',
       time: 'Just now',
     },
   ]);
@@ -242,10 +242,6 @@ export default function ProductionPage() {
       setIsScanning(false);
     }
   };
-
-  useEffect(() => {
-    if (extractedRows.length === 0) runOCR('/lot-register-sample-upright.jpg');
-  }, []);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -306,22 +302,11 @@ export default function ProductionPage() {
   };
 
   const DESIGN_PRESETS = useMemo(() => {
-    if (customProducts.length > 0) {
-      return customProducts.map((p) => ({
-        code: p.code,
-        rate: p.job_work_rate,
-        size: p.sizes,
-      }));
-    }
-    return [
-      { code: '34 AOBF HOODIE', rate: 38, size: 'L / XL' },
-      { code: 'GV-30/34-AOBF', rate: 35, size: '30-34' },
-      { code: 'CH2-XXL-FOMA-ZIP', rate: 42, size: 'XXL' },
-      { code: 'BABY BHALU SUIT', rate: 40, size: '22 / 26' },
-      { code: 'GENTS TPU WINDCHEATER', rate: 52, size: 'M / L / XL' },
-      { code: 'LADIES FLEECE CARDIGAN', rate: 48, size: 'FREE SIZE' },
-      { code: '18-20-22 JACKET', rate: 45, size: '18-22' },
-    ];
+    return customProducts.map((p) => ({
+      code: p.code,
+      rate: p.job_work_rate,
+      size: p.sizes,
+    }));
   }, [customProducts]);
 
   const openAddProduct = () => {
@@ -331,9 +316,9 @@ export default function ProductionPage() {
     setProdCategory('Gents');
     setProdGsm('270 GSM');
     setProdSizes('M / L / XL');
-    setProdJobRate('40');
-    setProdWholesaleRate('350');
-    setProdImage('/products/gents_foma_heavy/page_2_main.jpeg');
+    setProdJobRate('');
+    setProdWholesaleRate('');
+    setProdImage('');
     setProdNotes('');
     setShowProductModal(true);
   };
@@ -396,7 +381,7 @@ export default function ProductionPage() {
   };
 
   const openAddLotModal = () => {
-    const maxLot = lots.reduce((max, l) => Math.max(max, Number(l.lot_no) || 0), 400);
+    const maxLot = lots.reduce((max, l) => Math.max(max, Number(l.lot_no) || 0), 100);
     setNewLotNo(String(maxLot + 1));
     if (contractors.length > 0 && !contractors.some((c) => c.id === newLotContractorId)) {
       setNewLotContractorId(contractors[0].id);
@@ -408,7 +393,7 @@ export default function ProductionPage() {
     const pendingLots = lots.filter((l) => getPending(l) > 0);
     const chosen = targetLot || pendingLots[0] || null;
     if (!chosen) {
-      showToast('All lots are already 100% received!');
+      showToast('No pending lots to receive!');
       return;
     }
     setReceiveLot(chosen);
@@ -418,28 +403,32 @@ export default function ProductionPage() {
   const handleAddManualLot = async (e?: React.FormEvent | React.MouseEvent) => {
     if (e && 'preventDefault' in e) e.preventDefault();
     const contractor = contractors.find((c) => c.id === newLotContractorId) || contractors[0];
+    if (!contractor) {
+      showToast('Please add a contractor first!');
+      return;
+    }
     const given = Math.max(1, Number(newLotGiven) || 0);
     const rate = Math.max(0, Number(newLotRate) || 0);
-    const lotNum = Number(newLotNo) || 417;
+    const lotNum = Number(newLotNo) || 101;
 
     setIsSavingLot(true);
     try {
       const payload: LotRow = {
         lot_no: lotNum,
         date: new Date().toISOString().slice(0, 10),
-        code: newLotCode.trim() || 'CUSTOM-DESIGN',
-        master: 'HARINATH',
+        code: newLotCode.trim() || 'STYLE-01',
+        master: 'MAIN',
         factory: newLotFactory,
-        size: newLotSize.trim() || 'L / XL',
+        size: newLotSize.trim() || 'M / L / XL',
         weight: Number((given * 0.25).toFixed(1)),
         given_qty: given,
         received_qty: 0,
         pieces: given,
         colour: newLotColour.trim() || 'MIX',
-        worker_id: contractor?.id || 'C01',
-        worker_name: contractor?.name || 'Ramesh Job Works',
-        worker_hindi: contractor?.hindi_name || '',
-        challan_no: lotNum - 300,
+        worker_id: contractor.id,
+        worker_name: contractor.name,
+        worker_hindi: contractor.hindi_name || '',
+        challan_no: lotNum,
         stitching_rate: rate,
         wage_earned: 0,
         status: 'cutting',
@@ -653,7 +642,6 @@ export default function ProductionPage() {
 
             {[
               { href: '/dispatch', label: 'Dispatch & Sales', icon: Truck },
-              { href: '/', label: 'Showroom', icon: Store },
             ].map(({ href, label, icon: Icon }) => (
               <Link
                 key={href}
@@ -762,6 +750,26 @@ export default function ProductionPage() {
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'overview' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
+              {/* Quick Start Onboarding (shown when fresh & empty) */}
+              {lots.length === 0 && contractors.length === 0 && (
+                <div className="rounded-2xl border p-6 bg-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4" style={{ borderColor: '#c7d2fe', background: 'linear-gradient(135deg,#eef2ff,#f5f3ff)' }}>
+                  <div>
+                    <div className="text-sm font-black text-indigo-950">Welcome to JobWork Pro ERP — Ready to Start</div>
+                    <p className="text-xs text-indigo-700 mt-1">Set up your business in 3 quick steps: add your contractors, add your product styles &amp; rates, then issue your first lot.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={() => setShowAddContractorModal(true)} className="px-3.5 py-2 rounded-xl text-xs font-bold text-white" style={{ background: '#4f46e5' }}>
+                      1. + Add Contractor
+                    </button>
+                    <button onClick={() => { setActiveView('products'); openAddProduct(); }} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-indigo-700 border" style={{ borderColor: '#c7d2fe' }}>
+                      2. + Add Product
+                    </button>
+                    <button onClick={openAddLotModal} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">
+                      3. + Issue First Lot
+                    </button>
+                  </div>
+                </div>
+              )}
               {/* Quick Tiles */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
@@ -1204,7 +1212,17 @@ export default function ProductionPage() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {contractors.length === 0 ? (
+                <div className="rounded-2xl border p-12 bg-white text-center space-y-3" style={{ borderColor: '#e5e7eb' }}>
+                  <Users className="w-10 h-10 text-indigo-400 mx-auto" />
+                  <div className="text-sm font-bold text-slate-900">No Contractors Added Yet</div>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your job-work contractors (with their tailor team size, area, and phone) to start issuing lots and tracking balances.</p>
+                  <button onClick={() => setShowAddContractorModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    <Plus className="w-4 h-4" /> Add Your First Contractor
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {contractors.map((c, i) => {
                   const isDue = c.pending_balance > 0;
                   const pctRecd = c.total_given > 0 ? Math.round((c.total_received / c.total_given) * 100) : 0;
@@ -1283,7 +1301,8 @@ export default function ProductionPage() {
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1448,23 +1467,37 @@ export default function ProductionPage() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {customProducts
-                  .filter(
-                    (p) =>
-                      !prodSearch ||
-                      p.code.toLowerCase().includes(prodSearch.toLowerCase()) ||
-                      p.name.toLowerCase().includes(prodSearch.toLowerCase()) ||
-                      p.category.toLowerCase().includes(prodSearch.toLowerCase())
-                  )
-                  .map((p) => (
-                    <div key={p.id} className="rounded-2xl border overflow-hidden bg-white flex flex-col hover:shadow-lg transition" style={{ borderColor: '#e5e7eb' }}>
-                      <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden">
-                        <img src={p.image} alt={p.name} className="w-full h-full object-cover object-top" />
-                        <span className="absolute top-2.5 left-2.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900/80 text-white">
-                          {p.category} · {p.gsm}
-                        </span>
-                      </div>
+              {customProducts.length === 0 ? (
+                <div className="rounded-2xl border p-12 bg-white text-center space-y-3" style={{ borderColor: '#e5e7eb' }}>
+                  <Shirt className="w-10 h-10 text-indigo-400 mx-auto" />
+                  <div className="text-sm font-bold text-slate-900">No Products Added Yet</div>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your own garment styles, job-work rates, wholesale rates, and photos. They automatically appear as presets when issuing lots.</p>
+                  <button onClick={openAddProduct} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    <Plus className="w-4 h-4" /> Add Your First Product
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {customProducts
+                    .filter(
+                      (p) =>
+                        !prodSearch ||
+                        p.code.toLowerCase().includes(prodSearch.toLowerCase()) ||
+                        p.name.toLowerCase().includes(prodSearch.toLowerCase()) ||
+                        p.category.toLowerCase().includes(prodSearch.toLowerCase())
+                    )
+                    .map((p) => (
+                      <div key={p.id} className="rounded-2xl border overflow-hidden bg-white flex flex-col hover:shadow-lg transition" style={{ borderColor: '#e5e7eb' }}>
+                        <div className="aspect-[4/3] bg-slate-100 relative overflow-hidden flex items-center justify-center">
+                          {p.image ? (
+                            <img src={p.image} alt={p.name} className="w-full h-full object-cover object-top" />
+                          ) : (
+                            <Shirt className="w-12 h-12 text-slate-300" />
+                          )}
+                          <span className="absolute top-2.5 left-2.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900/80 text-white">
+                            {p.category} · {p.gsm}
+                          </span>
+                        </div>
                       <div className="p-4 flex-1 flex flex-col gap-2">
                         <div>
                           <div className="font-mono text-xs font-bold text-indigo-600">{p.code}</div>
@@ -1501,7 +1534,8 @@ export default function ProductionPage() {
                       </div>
                     </div>
                   ))}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1590,12 +1624,11 @@ export default function ProductionPage() {
                   <div className="text-xs font-bold text-slate-900 mb-3">Quick Queries</div>
                   <div className="space-y-2">
                     {[
-                      'Ramesh Job Works',
-                      'Sharma Stitching Unit',
-                      'Gill Knitwear Contractors',
                       'Show pending contractor dues',
-                      'Lot 401 details',
-                      'Gupta Traders balance',
+                      'Pending job work summary',
+                      'Top contractors by output',
+                      'Show pending dispatch orders',
+                      'Total receivables summary',
                     ].map((q, i) => (
                       <button key={i} onClick={() => handleAskAssistant(q)} className="w-full text-left text-xs px-3 py-2 rounded-xl border hover:border-indigo-300 hover:bg-indigo-50 text-slate-600" style={{ borderColor: '#e5e7eb' }}>
                         {q}
@@ -1810,50 +1843,62 @@ export default function ProductionPage() {
                   </div>
                   <div className="col-span-2">
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Job-Work Contractor</label>
-                    <select
-                      value={newLotContractorId}
-                      onChange={(e) => setNewLotContractorId(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
-                      style={{ borderColor: '#e5e7eb' }}
-                    >
-                      {contractors.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} ({c.hindi_name})
-                        </option>
-                      ))}
-                    </select>
+                    {contractors.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => { setShowAddLotModal(false); setShowAddContractorModal(true); }}
+                        className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-amber-300 bg-amber-50 text-amber-800 text-left"
+                      >
+                        No contractors yet — click to + Add Contractor first
+                      </button>
+                    ) : (
+                      <select
+                        value={newLotContractorId}
+                        onChange={(e) => setNewLotContractorId(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        {contractors.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.hindi_name})
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </div>
 
                 {/* Quick Design Presets */}
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Design / Style (Tap preset or type custom)</label>
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {DESIGN_PRESETS.map((p) => (
-                      <button
-                        type="button"
-                        key={p.code}
-                        onClick={() => {
-                          setNewLotCode(p.code);
-                          setNewLotRate(String(p.rate));
-                          setNewLotSize(p.size);
-                        }}
-                        className="text-[10px] font-bold px-2.5 py-1 rounded-lg border transition"
-                        style={{
-                          background: newLotCode === p.code ? '#eef2ff' : '#f8fafc',
-                          borderColor: newLotCode === p.code ? '#6366f1' : '#e5e7eb',
-                          color: newLotCode === p.code ? '#4f46e5' : '#475569',
-                        }}
-                      >
-                        {p.code} (₹{p.rate})
-                      </button>
-                    ))}
-                  </div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Design / Style</label>
+                  {DESIGN_PRESETS.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {DESIGN_PRESETS.map((p) => (
+                        <button
+                          type="button"
+                          key={p.code}
+                          onClick={() => {
+                            setNewLotCode(p.code);
+                            setNewLotRate(String(p.rate));
+                            setNewLotSize(p.size);
+                          }}
+                          className="text-[10px] font-bold px-2.5 py-1 rounded-lg border transition"
+                          style={{
+                            background: newLotCode === p.code ? '#eef2ff' : '#f8fafc',
+                            borderColor: newLotCode === p.code ? '#6366f1' : '#e5e7eb',
+                            color: newLotCode === p.code ? '#4f46e5' : '#475569',
+                          }}
+                        >
+                          {p.code} (₹{p.rate})
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <input
                     required
                     value={newLotCode}
                     onChange={(e) => setNewLotCode(e.target.value)}
-                    placeholder="e.g. 34 AOBF HOODIE"
+                    placeholder="Enter design code / style name"
                     className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
                     style={{ borderColor: '#e5e7eb' }}
                   />
@@ -1987,8 +2032,12 @@ export default function ProductionPage() {
               </div>
               <div className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
                 <div className="flex items-center gap-4">
-                  <div className="w-20 h-20 rounded-xl bg-slate-100 border overflow-hidden flex-shrink-0" style={{ borderColor: '#e5e7eb' }}>
-                    <img src={prodImage} alt="Preview" className="w-full h-full object-cover" />
+                  <div className="w-20 h-20 rounded-xl bg-slate-100 border overflow-hidden flex-shrink-0 flex items-center justify-center" style={{ borderColor: '#e5e7eb' }}>
+                    {prodImage ? (
+                      <img src={prodImage} alt="Preview" className="w-full h-full object-cover" />
+                    ) : (
+                      <Shirt className="w-8 h-8 text-slate-300" />
+                    )}
                   </div>
                   <div className="flex-1 space-y-2">
                     <input type="file" ref={prodImageInputRef} onChange={handleProdImageUpload} accept="image/*" className="hidden" />

@@ -94,10 +94,10 @@ export default function ErpGate({
               </span>
             </div>
             <h1 className="text-2xl font-black tracking-tight text-white">
-              DS Bajaj ERP Suite
+              JobWork Pro ERP
             </h1>
             <p className="text-xs text-slate-400 max-w-xs mx-auto">
-              Confidential Factory Lot Registers, Labour Wages, Bag Challans & Party Ledgers
+              Garment Job-Work Lots, Contractors, Day Book, Payments &amp; Product Master
             </p>
           </div>
 
@@ -298,17 +298,10 @@ export default function ErpGate({
 
           {/* Exit / Lock Button */}
           <div className="flex items-center space-x-2">
-            <Link
-              href="/"
-              className="text-slate-400 hover:text-white transition flex items-center space-x-1 px-2 py-1"
-            >
-              <ArrowLeft className="w-3 h-3" />
-              <span className="hidden md:inline">Showroom</span>
-            </Link>
             <button
               onClick={logout}
               className="flex items-center space-x-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2.5 py-1 rounded-md font-bold transition"
-              title="Lock session and return to public mode"
+              title="Lock ERP session"
             >
               <LogOut className="w-3 h-3" />
               <span>Lock ERP</span>

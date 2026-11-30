@@ -1,7 +1,1 @@
-[
-  { "id": "PAY-201", "date": "2026-11-24", "worker_id": "C01", "worker_name": "Ramesh Job Works", "amount": 8000, "mode": "NEFT/UPI", "notes": "Part settlement against Lot #413" },
-  { "id": "PAY-202", "date": "2026-11-24", "worker_id": "C04", "worker_name": "Balaji Job Contractors", "amount": 15000, "mode": "NEFT/UPI", "notes": "Weekly contractor payout" },
-  { "id": "PAY-203", "date": "2026-11-25", "worker_id": "C06", "worker_name": "Noor Apparel Job Work", "amount": 7000, "mode": "Cash", "notes": "Advance for Ladies Cardigan lot" },
-  { "id": "PAY-204", "date": "2026-11-25", "worker_id": "C08", "worker_name": "Gill Knitwear Contractors", "amount": 6000, "mode": "UPI", "notes": "TPU Windcheater batch advance" },
-  { "id": "PAY-205", "date": "2026-11-26", "worker_id": "C11", "worker_name": "Sotam Contracting Unit", "amount": 5440, "mode": "Cash", "notes": "Full settlement for Lot #411" }
-]
+[]

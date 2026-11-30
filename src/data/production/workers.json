@@ -1,14 +1,1 @@
-[
-  { "id": "C01", "name": "Ramesh Job Works", "hindi_name": "12 Tailors · Bahadurke Rd", "role": "Job-Work Contractor", "tailor_count": 12, "phone": "98141-22001" },
-  { "id": "C02", "name": "Sharma Stitching Unit", "hindi_name": "10 Tailors · Madhopuri", "role": "Job-Work Contractor", "tailor_count": 10, "phone": "98141-22002" },
-  { "id": "C03", "name": "Karan Garment Works", "hindi_name": "8 Tailors · Sunder Nagar", "role": "Job-Work Contractor", "tailor_count": 8, "phone": "98141-22003" },
-  { "id": "C04", "name": "Balaji Job Contractors", "hindi_name": "14 Tailors · Rahon Road", "role": "Job-Work Contractor", "tailor_count": 14, "phone": "98141-22004" },
-  { "id": "C05", "name": "Satpal & Sons Stitching", "hindi_name": "9 Tailors · Hazuri Road", "role": "Job-Work Contractor", "tailor_count": 9, "phone": "98141-22005" },
-  { "id": "C06", "name": "Noor Apparel Job Work", "hindi_name": "11 Tailors · Tajpur Road", "role": "Job-Work Contractor", "tailor_count": 11, "phone": "98141-22006" },
-  { "id": "C07", "name": "Mukesh Fab & Stitch", "hindi_name": "7 Tailors · Shivpuri", "role": "Job-Work Contractor", "tailor_count": 7, "phone": "98141-22007" },
-  { "id": "C08", "name": "Gill Knitwear Contractors", "hindi_name": "15 Tailors · Focal Point", "role": "Job-Work Contractor", "tailor_count": 15, "phone": "98141-22008" },
-  { "id": "C09", "name": "Verma Tailoring Hub", "hindi_name": "8 Tailors · Basti Jodhewal", "role": "Job-Work Contractor", "tailor_count": 8, "phone": "98141-22009" },
-  { "id": "C10", "name": "Azad Job Work House", "hindi_name": "10 Tailors · Karimpura", "role": "Job-Work Contractor", "tailor_count": 10, "phone": "98141-22010" },
-  { "id": "C11", "name": "Sotam Contracting Unit", "hindi_name": "6 Tailors · Chaura Bazar", "role": "Job-Work Contractor", "tailor_count": 6, "phone": "98141-22011" },
-  { "id": "C12", "name": "Harinath Master Job Work", "hindi_name": "9 Tailors · Field Ganj", "role": "Job-Work Contractor", "tailor_count": 9, "phone": "98141-22012" }
-]
+[]

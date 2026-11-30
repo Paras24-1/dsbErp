@@ -53,11 +53,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cleanPin = pin.trim().toLowerCase();
 
     // Owner credentials (PIN 1984 or owner)
-    if (cleanPin === '1984' || cleanPin === '8484' || cleanPin === 'owner' || cleanPin === 'dsbajaj') {
+    if (cleanPin === '1984' || cleanPin === '8484' || cleanPin === 'owner') {
       const ownerUser: AuthUser = {
-        name: 'Parveen Bajaj',
+        name: 'Owner',
         role: 'owner',
-        title: 'Managing Director & Owner',
+        title: 'Owner & Admin',
         pinUsed: cleanPin,
         loginTime: new Date().toISOString()
       };
