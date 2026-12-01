@@ -121,10 +121,36 @@ export async function DELETE(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const lotNo = searchParams.get('lot_no');
+    const lotNosParam = searchParams.get('lot_nos');
+
+    let lotNosToDelete: string[] = [];
+    if (lotNo) lotNosToDelete.push(String(lotNo));
+    if (lotNosParam) {
+      lotNosToDelete.push(...lotNosParam.split(',').map((s) => s.trim()).filter(Boolean));
+    }
+
+    try {
+      const text = await req.text();
+      if (text) {
+        const body = JSON.parse(text);
+        if (Array.isArray(body.lot_nos)) {
+          lotNosToDelete.push(...body.lot_nos.map((n: any) => String(n)));
+        }
+      }
+    } catch {
+      // ignore empty or non-JSON body
+    }
+
+    if (lotNosToDelete.length === 0) {
+      return NextResponse.json({ success: false, error: 'No lot_no or lot_nos provided' }, { status: 400 });
+    }
+
+    const deleteSet = new Set(lotNosToDelete);
     const lots = await readStore<any[]>(KEY, FILE, []);
-    const filtered = lots.filter((l: any) => String(l.lot_no) !== String(lotNo));
+    const filtered = lots.filter((l: any) => !deleteSet.has(String(l.lot_no)));
+    const deletedCount = lots.length - filtered.length;
     await writeStore(KEY, FILE, filtered);
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, deletedCount });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

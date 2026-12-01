@@ -367,11 +367,37 @@ export default function ProductionPage() {
     }
   };
 
+  const [selectedLotNos, setSelectedLotNos] = useState<number[]>([]);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+
   const handleDeleteLot = async (lotNo: number) => {
     if (!canDelete) return;
     await fetch(`/api/production/lots?lot_no=${lotNo}`, { method: 'DELETE' });
+    setSelectedLotNos((prev) => prev.filter((n) => n !== lotNo));
     showToast(`Deleted Lot #${lotNo}`);
     await fetchData();
+  };
+
+  const handleBulkDeleteLots = async () => {
+    if (!canDelete || selectedLotNos.length === 0) return;
+    setIsBulkDeleting(true);
+    try {
+      const res = await fetch('/api/production/lots', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lot_nos: selectedLotNos }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Deleted ${json.deletedCount ?? selectedLotNos.length} lots`);
+        setSelectedLotNos([]);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Bulk delete failed');
+      }
+    } finally {
+      setIsBulkDeleting(false);
+    }
   };
 
   const handleDeletePayment = async (paymentId: string) => {
@@ -1228,7 +1254,30 @@ export default function ProductionPage() {
               VIEW: JOB-WORK LOTS LIST
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'list' && (
-            <div className="px-6 pb-8 pt-4 space-y-4">
+            <div className="px-3 sm:px-6 pb-8 pt-4 space-y-4">
+              {canDelete && selectedLotNos.length > 0 && (
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-rose-800">
+                    {selectedLotNos.length} {selectedLotNos.length === 1 ? 'lot' : 'lots'} selected
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setSelectedLotNos([])}
+                      className="px-3 py-1.5 rounded-xl border border-rose-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Clear
+                    </button>
+                    <button
+                      onClick={handleBulkDeleteLots}
+                      disabled={isBulkDeleting}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {isBulkDeleting ? 'Deleting…' : `Delete Selected (${selectedLotNos.length})`}
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-3">
                 <div className="relative flex-1 min-w-56">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
@@ -1281,6 +1330,24 @@ export default function ProductionPage() {
                     <table className="w-full text-xs">
                       <thead>
                         <tr style={{ background: '#f9fafb' }}>
+                          {canDelete && (
+                            <th className="px-3 py-3 text-left w-8">
+                              <input
+                                type="checkbox"
+                                aria-label="Select all lots in group"
+                                checked={groupLots.length > 0 && groupLots.every((l) => selectedLotNos.includes(l.lot_no))}
+                                onChange={(e) => {
+                                  const groupIds = groupLots.map((l) => l.lot_no);
+                                  if (e.target.checked) {
+                                    setSelectedLotNos((prev) => Array.from(new Set([...prev, ...groupIds])));
+                                  } else {
+                                    setSelectedLotNos((prev) => prev.filter((id) => !groupIds.includes(id)));
+                                  }
+                                }}
+                                className="w-3.5 h-3.5 rounded accent-indigo-600 cursor-pointer"
+                              />
+                            </th>
+                          )}
                           {['Lot #', 'Date', 'Code', 'Contractor', 'Given', 'Received', 'Pending', 'Rate', 'Payable', 'Stage', 'Action'].map((h) => (
                             <th key={h} className="px-3 py-3 text-left font-semibold uppercase tracking-wider text-slate-500" style={{ fontSize: 10 }}>{h}</th>
                           ))}
@@ -1292,8 +1359,26 @@ export default function ProductionPage() {
                           const given = getGiven(lot);
                           const recd = getReceived(lot);
                           const pending = getPending(lot);
+                          const isSelected = selectedLotNos.includes(lot.lot_no);
                           return (
-                            <tr key={i} className="border-t hover:bg-indigo-50/30 transition" style={{ borderColor: '#f3f4f6' }}>
+                            <tr key={i} className={`border-t hover:bg-indigo-50/30 transition ${isSelected ? 'bg-rose-50/40' : ''}`} style={{ borderColor: '#f3f4f6' }}>
+                              {canDelete && (
+                                <td className="px-3 py-2.5">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Select Lot #${lot.lot_no}`}
+                                    checked={isSelected}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedLotNos((prev) => (prev.includes(lot.lot_no) ? prev : [...prev, lot.lot_no]));
+                                      } else {
+                                        setSelectedLotNos((prev) => prev.filter((id) => id !== lot.lot_no));
+                                      }
+                                    }}
+                                    className="w-3.5 h-3.5 rounded accent-indigo-600 cursor-pointer"
+                                  />
+                                </td>
+                              )}
                               <td className="px-3 py-2.5">
                                 <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded-lg bg-slate-900 text-white">#{lot.lot_no}</span>
                               </td>
