@@ -1097,11 +1097,40 @@ export default function ProductionPage() {
                 <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">{currentPage.subtitle}</p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-2.5 ml-auto">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
               <div className="hidden lg:flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: '#fffbeb', color: '#d97706', border: '1px solid #fde68a' }}>
                 <Package className="w-3.5 h-3.5" />
                 {totalPendingPcs.toLocaleString('en-IN')} pcs with contractors
               </div>
+              <button
+                onClick={() => setShowFabricModal(true)}
+                className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Fabric Purchase</span>
+              </button>
+              {canPay && (
+                <button
+                  onClick={() => {
+                    if (contractors.length === 0) {
+                      showToast('Please add a contractor first!');
+                      setShowAddContractorModal(true);
+                      return;
+                    }
+                    const first = contractors[0];
+                    setSelectedContractorForPay(first);
+                    setPayAmount(first.pending_balance > 0 ? String(first.pending_balance) : '');
+                    setPayNotes('');
+                    setShowPayModal(true);
+                  }}
+                  className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                  style={{ background: 'linear-gradient(135deg,#f59e0b,#d97706)' }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Payment</span>
+                </button>
+              )}
               <button
                 onClick={openAddLotModal}
                 className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
@@ -2777,6 +2806,29 @@ export default function ProductionPage() {
                 <button onClick={() => setShowPayModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
               <div className="p-5 space-y-4">
+                {contractors.length > 1 && (
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Select Contractor</label>
+                    <select
+                      value={selectedContractorForPay.id}
+                      onChange={(e) => {
+                        const next = contractors.find((c) => c.id === e.target.value);
+                        if (next) {
+                          setSelectedContractorForPay(next);
+                          setPayAmount(next.pending_balance > 0 ? String(next.pending_balance) : '');
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      {contractors.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.pending_balance > 0 ? `Due ₹${c.pending_balance}` : c.pending_balance < 0 ? `Adv ₹${Math.abs(c.pending_balance)}` : '₹0'})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="p-3 rounded-xl bg-indigo-50">
                   <div className="text-sm font-bold text-slate-900">{selectedContractorForPay.name}</div>
                   <div className="text-xs text-indigo-600 font-semibold">
