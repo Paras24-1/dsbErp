@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'AIzaSyCTlYjv1J9GaRc527VxdNUswUJEGQWWl9M';
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 
 function extractJsonArray(text: string): any[] {
   if (!text) return [];
@@ -156,8 +156,10 @@ For single-tailor lots, set split_part: null.
 Extract every row from top to bottom. Return ONLY a valid JSON array of objects with keys:
 lot_no, date, code, master, factory, size, weight, pieces, colour, worker_name, challan_no, split_part`;
 
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${GEMINI_API_KEY}`;
-        
+        if (!GEMINI_API_KEY) {
+          return NextResponse.json({ success: false, error: 'GEMINI_API_KEY is not configured in Environment Variables.' }, { status: 500 });
+        }
+
         const payload = {
           contents: [{
             parts: [
@@ -175,18 +177,28 @@ lot_no, date, code, master, factory, size, weight, pieces, colour, worker_name, 
           }
         };
 
-        const res = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
+        let lastErr = '';
+        for (const model of ['gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash']) {
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
+          const res = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
 
-        if (res.ok) {
           const result = await res.json();
-          const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (text) {
-            parsedLots = extractJsonArray(text);
+          if (res.ok) {
+            const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (text) {
+              parsedLots = extractJsonArray(text);
+              if (parsedLots.length > 0) break;
+            }
+          } else {
+            lastErr = result?.error?.message || `Gemini HTTP ${res.status}`;
           }
+        }
+        if (parsedLots.length === 0 && lastErr) {
+          return NextResponse.json({ success: false, error: `AI Scan error: ${lastErr}` }, { status: 502 });
         }
       } catch (geminiErr) {
         console.error('Gemini extraction error:', geminiErr);

@@ -336,11 +336,38 @@ export default function ProductionPage() {
     if (file) {
       const reader = new FileReader();
       reader.onload = (event) => {
-        const base64 = event.target?.result as string;
-        setRegisterImage(base64);
-        setRotation(0);
-        setZoomLevel(1);
-        runOCR(base64);
+        const dataUrl = event.target?.result as string;
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1600;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w > h) {
+              h = Math.round((h * maxDim) / w);
+              w = maxDim;
+            } else {
+              w = Math.round((w * maxDim) / h);
+              h = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          const compressed = ctx ? (ctx.drawImage(img, 0, 0, w, h), canvas.toDataURL('image/jpeg', 0.82)) : dataUrl;
+          setRegisterImage(compressed);
+          setRotation(0);
+          setZoomLevel(1);
+          runOCR(compressed);
+        };
+        img.onerror = () => {
+          setRegisterImage(dataUrl);
+          setRotation(0);
+          setZoomLevel(1);
+          runOCR(dataUrl);
+        };
+        img.src = dataUrl;
       };
       reader.readAsDataURL(file);
     }
