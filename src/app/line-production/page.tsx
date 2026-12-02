@@ -252,12 +252,26 @@ export default function LineProductionDemoPage() {
   const [geofence, setGeofence] = useState<FactoryGeofence>(DEFAULT_GEOFENCE);
   const [selectedChallanId, setSelectedChallanId] = useState<string>('CH-1096');
 
-  // Attendance Punch States
-  const [attEmpName, setAttEmpName] = useState('Suman');
+  // Attendance Punch States (Secret PIN + Real GPS)
+  const [attEmployees, setAttEmployees] = useState<{ id: string; name: string; pin: string }[]>([
+    { id: 'emp-1', name: 'Suman', pin: '1111' },
+    { id: 'emp-2', name: 'Khushboo', pin: '2222' },
+    { id: 'emp-3', name: 'Supriya', pin: '3333' },
+    { id: 'emp-4', name: 'Urmila', pin: '4444' },
+    { id: 'emp-5', name: 'Laxmi', pin: '5555' },
+    { id: 'emp-6', name: 'Anjali', pin: '6666' },
+  ]);
+  const [attPinInput, setAttPinInput] = useState('');
+  const [newAttEmpName, setNewAttEmpName] = useState('');
+  const [newAttEmpPin, setNewAttEmpPin] = useState('');
   const [attDateFilter, setAttDateFilter] = useState(new Date().toISOString().slice(0, 10));
   const [isPunching, setIsPunching] = useState(false);
   const [attError, setAttError] = useState('');
-  const [simulateOutside, setSimulateOutside] = useState(false);
+
+  const matchedAttEmployee = useMemo(
+    () => attEmployees.find((e) => e.pin === attPinInput.trim()) || null,
+    [attEmployees, attPinInput]
+  );
 
   // Create Cutting Sheet Modal
   const [showCuttingModal, setShowCuttingModal] = useState(false);
@@ -303,6 +317,8 @@ export default function LineProductionDemoPage() {
     setTimeout(() => setToast(''), 3500);
   };
 
+  const isHydrated = useRef(false);
+
   // Load/Save local-only demo state
   useEffect(() => {
     try {
@@ -314,25 +330,54 @@ export default function LineProductionDemoPage() {
         if (Array.isArray(parsed.operations)) setOperations(parsed.operations);
         if (Array.isArray(parsed.payments)) setPayments(parsed.payments);
         if (Array.isArray(parsed.attendance)) setAttendance(parsed.attendance);
+        if (Array.isArray(parsed.attEmployees)) setAttEmployees(parsed.attEmployees);
         if (parsed.geofence) setGeofence(parsed.geofence);
         if (parsed.selectedChallanId) setSelectedChallanId(parsed.selectedChallanId);
       }
     } catch {}
+    isHydrated.current = true;
   }, []);
 
   useEffect(() => {
+    if (!isHydrated.current) return;
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ challans, operations, payments, attendance, geofence, selectedChallanId })
+        JSON.stringify({ challans, operations, payments, attendance, attEmployees, geofence, selectedChallanId })
       );
     } catch {}
-  }, [challans, operations, payments, attendance, geofence, selectedChallanId]);
+  }, [challans, operations, payments, attendance, attEmployees, geofence, selectedChallanId]);
 
   const activeChallan = useMemo(
     () => challans.find((c) => c.id === selectedChallanId) || challans[0] || null,
     [challans, selectedChallanId]
   );
+
+  // Dynamic size columns present on active challan (supports S/M/L/XL, 30/34, 38/40/44, etc.)
+  const activeSizes = useMemo(() => {
+    if (!activeChallan) return DEFAULT_ACTIVE_SIZES;
+    const keys = new Set<string>();
+    activeChallan.rows.forEach((r) => {
+      Object.entries(r.sizes || {}).forEach(([k, v]) => {
+        if (Number(v) > 0 || DEFAULT_ACTIVE_SIZES.includes(k)) keys.add(k);
+      });
+    });
+    return keys.size > 0 ? Array.from(keys) : DEFAULT_ACTIVE_SIZES;
+  }, [activeChallan]);
+
+  // Known operator names for quick-pick chips in Assign modal
+  const knownOperators = useMemo(() => {
+    const names = new Set<string>();
+    attEmployees.forEach((e) => names.add(e.name));
+    challans.forEach((ch) => {
+      Object.values(ch.allocations || {}).forEach((splits) => {
+        splits.forEach((sp) => {
+          if (sp.operator_name?.trim()) names.add(sp.operator_name.trim());
+        });
+      });
+    });
+    return Array.from(names);
+  }, [attEmployees, challans]);
 
   // Style total per piece
   const styleTotalRate = useMemo(() => {
@@ -425,8 +470,9 @@ export default function LineProductionDemoPage() {
   };
 
   const handlePunch = async (type: 'in' | 'out') => {
-    if (!attEmpName.trim()) {
-      showToast('Enter employee name');
+    if (!matchedAttEmployee) {
+      setAttError('Please enter a valid Employee Secret PIN first.');
+      showToast('Enter valid Secret PIN');
       return;
     }
     setIsPunching(true);
@@ -438,7 +484,7 @@ export default function LineProductionDemoPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            employee_name: attEmpName.trim(),
+            employee_name: matchedAttEmployee.name,
             type,
             employee_lat: empLat,
             employee_lng: empLng,
@@ -467,6 +513,7 @@ export default function LineProductionDemoPage() {
             status: isLate ? 'Late' : 'Present',
           };
           setAttendance((prev) => [rec, ...prev]);
+          setAttPinInput('');
           showToast(`Punched IN: ${json.employee_name} at ${timeNow} (${json.distance_m}m from factory)`);
         } else {
           const existingIdx = attendance.findIndex(
@@ -483,17 +530,13 @@ export default function LineProductionDemoPage() {
                 : a
             )
           );
+          setAttPinInput('');
           showToast(`Punched OUT: ${json.employee_name} at ${timeNow} (${json.distance_m}m from factory)`);
         }
       } finally {
         setIsPunching(false);
       }
     };
-
-    if (simulateOutside) {
-      await verifyWithCoords(geofence.lat + 0.006, geofence.lng + 0.006); // ~900m away
-      return;
-    }
 
     if (!navigator.geolocation) {
       setIsPunching(false);
@@ -505,7 +548,7 @@ export default function LineProductionDemoPage() {
       (pos) => verifyWithCoords(pos.coords.latitude, pos.coords.longitude),
       (err) => {
         setIsPunching(false);
-        setAttError(`GPS Permission Required: ${err.message}. (Allow location or toggle "Simulate Outside" to test blocking.)`);
+        setAttError(`GPS Permission Required: ${err.message}. Please enable Location Services in your browser.`);
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -594,6 +637,8 @@ export default function LineProductionDemoPage() {
 
   const handleUploadScan = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    // Reset input value so re-selecting the same file always triggers onChange
+    e.target.value = '';
     if (!file) return;
     setScanError('');
     setScanResult(null);
@@ -666,25 +711,57 @@ export default function LineProductionDemoPage() {
     }
   };
 
-  const handleImportScannedCutting = () => {
+  const handleImportScannedCutting = (replaceExisting = false) => {
     if (!scanResult || scanType !== 'cutting') return;
-    const chNo = String(scanResult.challan_no || Date.now().toString().slice(-4));
-    const id = `CH-${chNo}-${Date.now().toString().slice(-3)}`;
+    const chNo = String(scanResult.challan_no || Date.now().toString().slice(-4)).trim();
+    const existing = challans.find((c) => c.challan_no.trim().toLowerCase() === chNo.toLowerCase());
     const rows: CuttingRow[] = (scanResult.rows || []).map((r: any, i: number) => ({
-      id: `sr-${i}`,
+      id: `sr-${Date.now()}-${i}`,
       colour: r.colour || 'Assorted',
       width: r.width || '',
       roll_no: r.roll_no || '',
       sizes: r.sizes || {},
       avg: r.avg || '',
     }));
+
+    if (existing && replaceExisting) {
+      setChallans((prev) =>
+        prev.map((c) =>
+          c.id !== existing.id
+            ? c
+            : {
+                ...c,
+                date: scanResult.date || c.date,
+                brand: scanResult.brand || c.brand,
+                style_name: scanResult.style_name || c.style_name,
+                style_description: scanResult.style_description || c.style_description,
+                fabric_no: scanResult.fabric_no || c.fabric_no,
+                fabric_batch: scanResult.fabric_batch || c.fabric_batch,
+                fabric_shrinkage: scanResult.fabric_shrinkage || c.fabric_shrinkage,
+                balance_fabric_qty: scanResult.balance_fabric_qty || c.balance_fabric_qty,
+                rows,
+              }
+        )
+      );
+      setSelectedChallanId(existing.id);
+      setScanResult(null);
+      setScanImage(null);
+      setActiveTab('cutting');
+      showToast(`Updated Challan #${chNo} (${rows.reduce((s, r) => s + getRowTotal(r), 0)} pcs)!`);
+      return;
+    }
+
+    const id = `CH-${chNo}-${Date.now().toString().slice(-3)}`;
+    const matchedStyle = DEFAULT_STYLES.find((s) =>
+      String(scanResult.style_code || '').toUpperCase().includes(s)
+    );
     const rec: ChallanRecord = {
       id,
       challan_no: chNo,
       date: scanResult.date || new Date().toISOString().slice(0, 10),
       brand: scanResult.brand || '',
       style_name: scanResult.style_name || '',
-      style_code: 'W.D.P 006',
+      style_code: matchedStyle || 'W.D.P 006',
       style_description: scanResult.style_description || '',
       fabric_no: scanResult.fabric_no || '',
       fabric_batch: scanResult.fabric_batch || '',
@@ -698,8 +775,80 @@ export default function LineProductionDemoPage() {
     };
     setChallans((prev) => [rec, ...prev]);
     setSelectedChallanId(id);
+    setScanResult(null);
+    setScanImage(null);
     setActiveTab('cutting');
     showToast(`Imported Scanned Challan #${chNo} (${getChallanTotal(rec)} pcs)!`);
+  };
+
+  const handleImportScannedOperations = () => {
+    if (!scanResult || scanType !== 'operations') return;
+    const chNo = String(scanResult.challan_no || '').trim();
+    const targetChallan =
+      (chNo ? challans.find((c) => c.challan_no.trim().toLowerCase() === chNo.toLowerCase()) : null) ||
+      activeChallan;
+
+    if (!targetChallan) {
+      showToast('Create or import a Cutting Challan first');
+      return;
+    }
+
+    const nextOps = [...operations];
+    const nextAllocations: Record<string, OperatorSplit[]> = { ...(targetChallan.allocations || {}) };
+    let importedCount = 0;
+
+    (scanResult.operations || []).forEach((scannedOp: any, idx: number) => {
+      const rawName = String(scannedOp.op_name || '').trim();
+      if (!rawName) return;
+      let matchedOp = nextOps.find(
+        (o) =>
+          o.op_name.toUpperCase() === rawName.toUpperCase() ||
+          o.op_name.toUpperCase().includes(rawName.toUpperCase()) ||
+          rawName.toUpperCase().includes(o.op_name.toUpperCase())
+      );
+      if (!matchedOp) {
+        const r = Number(scannedOp.rate) || 0;
+        matchedOp = {
+          id: `op-scan-${Date.now()}-${idx}`,
+          op_name: rawName.toUpperCase(),
+          rates: { 'W.D.P 006': r, 'W.D.P 007': r, 'W.D.P 005': r },
+        };
+        nextOps.push(matchedOp);
+      }
+
+      const splits: OperatorSplit[] = (scannedOp.allocations || [])
+        .filter((a: any) => a?.operator_name && Number(a.qty) > 0)
+        .map((a: any, aIdx: number) => ({
+          id: `al-scan-${Date.now()}-${idx}-${aIdx}`,
+          operator_name: String(a.operator_name).trim(),
+          qty: Number(a.qty) || 0,
+          verified: true,
+        }));
+
+      if (splits.length > 0) {
+        nextAllocations[matchedOp.id] = splits;
+        importedCount += splits.length;
+      }
+    });
+
+    setOperations(nextOps);
+    setChallans((prev) =>
+      prev.map((c) => (c.id === targetChallan.id ? { ...c, allocations: nextAllocations } : c))
+    );
+    setSelectedChallanId(targetChallan.id);
+    setScanResult(null);
+    setScanImage(null);
+    setActiveTab('operations');
+    showToast(`Imported ${importedCount} operator splits into Challan #${targetChallan.challan_no}!`);
+  };
+
+  const handleDeleteChallan = (challanId: string, challanNo: string) => {
+    const remaining = challans.filter((c) => c.id !== challanId);
+    setChallans(remaining);
+    if (selectedChallanId === challanId) {
+      setSelectedChallanId(remaining[0]?.id || '');
+    }
+    showToast(`Deleted Challan #${challanNo}`);
   };
 
   const NAV = [
@@ -901,11 +1050,21 @@ export default function LineProductionDemoPage() {
                         {activeChallan.brand} — {activeChallan.style_name} ({activeChallan.style_description})
                       </h2>
                     </div>
-                    <div className="text-right text-xs">
-                      <div className="font-bold text-slate-700">Date: {activeChallan.date}</div>
-                      {activeChallan.fabric_batch && (
-                        <div className="text-[11px] text-indigo-600 font-semibold">{activeChallan.fabric_batch}</div>
-                      )}
+                    <div className="flex items-center gap-3 text-right text-xs">
+                      <div>
+                        <div className="font-bold text-slate-700">Date: {activeChallan.date}</div>
+                        {activeChallan.fabric_batch && (
+                          <div className="text-[11px] text-indigo-600 font-semibold">{activeChallan.fabric_batch}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteChallan(activeChallan.id, activeChallan.challan_no)}
+                        title="Delete Challan"
+                        className="p-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
@@ -916,7 +1075,24 @@ export default function LineProductionDemoPage() {
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase">Style / Rate Code</span>
-                      <span className="font-bold text-slate-800">{activeChallan.style_name} ({activeChallan.style_code})</span>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="font-bold text-slate-800">{activeChallan.style_name || '—'}</span>
+                        <select
+                          value={activeChallan.style_code}
+                          onChange={(e) => {
+                            const nextCode = e.target.value;
+                            setChallans((prev) =>
+                              prev.map((c) => (c.id === activeChallan.id ? { ...c, style_code: nextCode } : c))
+                            );
+                            showToast(`Updated Rate Code to ${nextCode}`);
+                          }}
+                          className="px-1.5 py-0.5 text-[11px] font-bold rounded-lg border border-slate-200 bg-white text-indigo-700"
+                        >
+                          {DEFAULT_STYLES.map((st) => (
+                            <option key={st} value={st}>{st}</option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase">Fabric No.</span>
@@ -938,7 +1114,7 @@ export default function LineProductionDemoPage() {
                         <th className="px-3 py-2.5 text-left font-bold">Colour / Fabric</th>
                         <th className="px-3 py-2.5 text-left font-bold">Width</th>
                         <th className="px-3 py-2.5 text-left font-bold">Roll No</th>
-                        {DEFAULT_ACTIVE_SIZES.map((sz) => (
+                        {activeSizes.map((sz) => (
                           <th key={sz} className="px-3 py-2.5 text-center font-bold bg-indigo-50/70 text-indigo-700">
                             Size {sz}
                           </th>
@@ -953,7 +1129,7 @@ export default function LineProductionDemoPage() {
                           <td className="px-3 py-2.5 font-bold text-slate-900">{r.colour}</td>
                           <td className="px-3 py-2.5 text-slate-500">{r.width || '—'}</td>
                           <td className="px-3 py-2.5 text-slate-500">{r.roll_no || '—'}</td>
-                          {DEFAULT_ACTIVE_SIZES.map((sz) => (
+                          {activeSizes.map((sz) => (
                             <td key={sz} className="px-3 py-2.5 text-center font-semibold text-slate-700">
                               {r.sizes[sz] || '—'}
                             </td>
@@ -967,7 +1143,7 @@ export default function LineProductionDemoPage() {
                         <td colSpan={4} className="px-3 py-2.5 text-right uppercase text-[11px] tracking-wider">
                           Grand Total
                         </td>
-                        {DEFAULT_ACTIVE_SIZES.map((sz) => (
+                        {activeSizes.map((sz) => (
                           <td key={sz} className="px-3 py-2.5 text-center">
                             {activeChallan.rows.reduce((s, r) => s + (Number(r.sizes[sz]) || 0), 0)}
                           </td>
@@ -1154,6 +1330,7 @@ export default function LineProductionDemoPage() {
                       {DEFAULT_STYLES.map((st) => (
                         <th key={st} className="px-4 py-3 text-right font-bold">{st} (₹)</th>
                       ))}
+                      <th className="px-4 py-3 text-right font-bold">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1163,9 +1340,38 @@ export default function LineProductionDemoPage() {
                         <td className="px-4 py-2 font-bold text-slate-900">{op.op_name}</td>
                         {DEFAULT_STYLES.map((st) => (
                           <td key={st} className="px-4 py-2 text-right font-mono font-semibold text-emerald-700">
-                            ₹{(op.rates[st] || 0).toFixed(2)}
+                            <input
+                              type="number"
+                              step="0.05"
+                              min="0"
+                              value={op.rates[st] ?? 0}
+                              onChange={(e) => {
+                                const val = Math.max(0, Number(e.target.value) || 0);
+                                setOperations((prev) =>
+                                  prev.map((item) =>
+                                    item.id === op.id
+                                      ? { ...item, rates: { ...item.rates, [st]: val } }
+                                      : item
+                                  )
+                                );
+                              }}
+                              className="w-20 px-2 py-1 text-right rounded-lg border border-slate-200 bg-white font-mono text-emerald-700 focus:outline-none focus:border-indigo-500"
+                            />
                           </td>
                         ))}
+                        <td className="px-4 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOperations((prev) => prev.filter((item) => item.id !== op.id));
+                              showToast(`Removed ${op.op_name}`);
+                            }}
+                            title="Delete Operation"
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1177,6 +1383,7 @@ export default function LineProductionDemoPage() {
                           ₹{operations.reduce((s, o) => s + (o.rates[st] || 0), 0).toFixed(2)}
                         </td>
                       ))}
+                      <td />
                     </tr>
                   </tfoot>
                 </table>
@@ -1251,41 +1458,38 @@ export default function LineProductionDemoPage() {
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">Employee / Operator Name</label>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">Enter Your Secret PIN</label>
                   <input
-                    value={attEmpName}
-                    onChange={(e) => setAttEmpName(e.target.value)}
-                    placeholder="Enter employee name (e.g. Suman)"
-                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-slate-200"
-                  />
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {['Suman', 'Khushboo', 'Supriya', 'Urmila', 'Laxmi', 'Anjali'].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setAttEmpName(n)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                          attEmpName === n ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs cursor-pointer">
-                  <span className="font-semibold text-amber-900">Simulate Outside Factory (~900m away)</span>
-                  <input
-                    type="checkbox"
-                    checked={simulateOutside}
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={attPinInput}
                     onChange={(e) => {
-                      setSimulateOutside(e.target.checked);
+                      setAttPinInput(e.target.value);
                       setAttError('');
                     }}
-                    className="w-4 h-4 accent-amber-600"
+                    placeholder="Enter 4-digit secret PIN"
+                    className="w-full px-3 py-2.5 text-sm font-bold tracking-widest rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500"
                   />
-                </label>
+                  {matchedAttEmployee ? (
+                    <div className="mt-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+                      <div className="text-xs font-bold text-emerald-800">
+                        Employee: <span className="text-emerald-950">{matchedAttEmployee.name}</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white">
+                        PIN Verified
+                      </span>
+                    </div>
+                  ) : attPinInput.trim().length >= 4 ? (
+                    <div className="mt-2 text-xs font-bold text-rose-600">
+                      Invalid PIN — no employee found
+                    </div>
+                  ) : (
+                    <div className="mt-1.5 text-[11px] text-slate-400">
+                      Name appears automatically when you enter your secret PIN.
+                    </div>
+                  )}
+                </div>
 
                 {attError && (
                   <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-start gap-2">
@@ -1297,14 +1501,14 @@ export default function LineProductionDemoPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <button
                     onClick={() => handlePunch('in')}
-                    disabled={isPunching}
+                    disabled={isPunching || !matchedAttEmployee}
                     className="py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 disabled:opacity-50 flex items-center justify-center gap-1.5"
                   >
                     <Clock className="w-3.5 h-3.5" /> {isPunching ? 'Checking GPS…' : 'Punch In'}
                   </button>
                   <button
                     onClick={() => handlePunch('out')}
-                    disabled={isPunching}
+                    disabled={isPunching || !matchedAttEmployee}
                     className="py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 disabled:opacity-50 flex items-center justify-center gap-1.5"
                   >
                     <Clock className="w-3.5 h-3.5" /> {isPunching ? 'Checking GPS…' : 'Punch Out'}
@@ -1379,6 +1583,66 @@ export default function LineProductionDemoPage() {
                       onChange={(e) => setGeofence((p) => ({ ...p, shift_start: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
                     />
+                  </div>
+                </div>
+
+                {/* Employee Secret PINs Manager */}
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <div className="text-xs font-bold text-slate-800">Employee Secret PINs (Owner)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {attEmployees.map((emp) => (
+                      <div
+                        key={emp.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px]"
+                      >
+                        <span className="font-bold text-slate-800">{emp.name}</span>
+                        <span className="font-mono text-indigo-600">#{emp.pin}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAttEmployees((prev) => prev.filter((x) => x.id !== emp.id))}
+                          className="text-rose-500 hover:text-rose-700 ml-0.5"
+                          title="Remove employee"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={newAttEmpName}
+                      onChange={(e) => setNewAttEmpName(e.target.value)}
+                      placeholder="Employee Name"
+                      className="flex-1 px-2.5 py-1.5 text-xs rounded-xl border border-slate-200"
+                    />
+                    <input
+                      value={newAttEmpPin}
+                      onChange={(e) => setNewAttEmpPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                      placeholder="PIN (e.g. 7777)"
+                      className="w-28 px-2.5 py-1.5 text-xs font-mono rounded-xl border border-slate-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nm = newAttEmpName.trim();
+                        const pn = newAttEmpPin.trim();
+                        if (!nm || pn.length < 4) {
+                          showToast('Enter name and at least 4-digit PIN');
+                          return;
+                        }
+                        if (attEmployees.some((e) => e.pin === pn)) {
+                          showToast(`PIN ${pn} is already assigned`);
+                          return;
+                        }
+                        setAttEmployees((prev) => [...prev, { id: `emp-${Date.now()}`, name: nm, pin: pn }]);
+                        setNewAttEmpName('');
+                        setNewAttEmpPin('');
+                        showToast(`Added ${nm} (PIN: ${pn})`);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                    >
+                      + Add
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1477,7 +1741,11 @@ export default function LineProductionDemoPage() {
                 <div className="text-sm font-bold text-slate-900">Upload Client Sheet Photo</div>
                 <select
                   value={scanType}
-                  onChange={(e) => setScanType(e.target.value as any)}
+                  onChange={(e) => {
+                    setScanType(e.target.value as any);
+                    setScanResult(null);
+                    setScanError('');
+                  }}
                   className="px-3 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50"
                 >
                   <option value="cutting">Sheet 1: Cutting Format</option>
@@ -1501,25 +1769,67 @@ export default function LineProductionDemoPage() {
                 )}
               </div>
 
-              <button
-                onClick={handleRunScan}
-                disabled={!scanImage || isScanning}
-                className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                <Sparkles className="w-4 h-4" />
-                {isScanning ? 'Gemini AI Reading Sheet…' : 'Scan Sheet with Gemini AI'}
-              </button>
+              <div className="flex gap-2">
+                {scanImage && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScanImage(null);
+                      setScanResult(null);
+                      setScanError('');
+                    }}
+                    className="px-3 py-2.5 rounded-xl text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  onClick={handleRunScan}
+                  disabled={!scanImage || isScanning}
+                  className="flex-1 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  {isScanning ? 'Gemini AI Reading Sheet…' : 'Scan Sheet with Gemini AI'}
+                </button>
+              </div>
             </div>
 
             <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-bold text-slate-900">Extracted Data &amp; Checksum</div>
-                {scanResult && scanType === 'cutting' && (
+                {scanResult && scanType === 'cutting' && (() => {
+                  const chNo = String(scanResult.challan_no || '').trim();
+                  const exists = chNo && challans.some((c) => c.challan_no.trim().toLowerCase() === chNo.toLowerCase());
+                  return exists ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => handleImportScannedCutting(true)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700"
+                      >
+                        Update #{chNo}
+                      </button>
+                      <button
+                        onClick={() => handleImportScannedCutting(false)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                      >
+                        + Add as New
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => handleImportScannedCutting(false)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      + Import into Challans
+                    </button>
+                  );
+                })()}
+                {scanResult && scanType === 'operations' && (
                   <button
-                    onClick={handleImportScannedCutting}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600"
+                    onClick={handleImportScannedOperations}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
                   >
-                    + Import into Challans
+                    + Import Splits into Challan
                   </button>
                 )}
               </div>
@@ -1717,6 +2027,24 @@ export default function LineProductionDemoPage() {
                   placeholder="e.g. Supriya / Urmila / Khushboo"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200"
                 />
+                {knownOperators.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {knownOperators.slice(0, 10).map((opName) => (
+                      <button
+                        key={opName}
+                        type="button"
+                        onClick={() => setAllocOpName(opName)}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${
+                          allocOpName === opName
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {opName}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Pieces Completed</label>
