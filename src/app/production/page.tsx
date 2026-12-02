@@ -136,6 +136,22 @@ export default function ProductionPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Edit & Delete Password Gate ('1234')
+  const EDIT_DELETE_PASS = '1234';
+  const [actionAuthModal, setActionAuthModal] = useState<{
+    title: string;
+    onSuccess: () => Promise<void> | void;
+  } | null>(null);
+  const [actionAuthPin, setActionAuthPin] = useState('');
+  const [actionAuthError, setActionAuthError] = useState('');
+  const [isVerifyingAction, setIsVerifyingAction] = useState(false);
+
+  const requireActionPassword = (title: string, onSuccess: () => Promise<void> | void) => {
+    setActionAuthPin('');
+    setActionAuthError('');
+    setActionAuthModal({ title, onSuccess });
+  };
+
   // Data
   const [lots, setLots] = useState<LotRow[]>([]);
   const [contractors, setContractors] = useState<ContractorStat[]>([]);
@@ -297,14 +313,16 @@ export default function ProductionPage() {
   };
 
   const openEditUser = (u: ErpUser) => {
-    setEditingUser(u);
-    setUsrName(u.name);
-    setUsrRole(u.role);
-    setUsrPin(u.pin);
-    setUsrCanEdit(u.canEdit);
-    setUsrCanDelete(u.canDelete);
-    setUsrCanPay(u.canPay);
-    setShowUserModal(true);
+    requireActionPassword(`Edit User: ${u.name}`, () => {
+      setEditingUser(u);
+      setUsrName(u.name);
+      setUsrRole(u.role);
+      setUsrPin(u.pin);
+      setUsrCanEdit(u.canEdit);
+      setUsrCanDelete(u.canDelete);
+      setUsrCanPay(u.canPay);
+      setShowUserModal(true);
+    });
   };
 
   const handleSaveUser = async () => {
@@ -356,62 +374,72 @@ export default function ProductionPage() {
     }
   };
 
-  const handleDeleteUser = async (u: ErpUser) => {
-    const res = await fetch(`/api/production/users?id=${encodeURIComponent(u.id)}`, { method: 'DELETE' });
-    const json = await res.json();
-    if (json.success) {
-      showToast(`Deleted user ${u.name}`);
-      await fetchData();
-    } else {
-      showToast(json.error || 'Could not delete user');
-    }
+  const handleDeleteUser = (u: ErpUser) => {
+    requireActionPassword(`Delete User: ${u.name}`, async () => {
+      const res = await fetch(`/api/production/users?id=${encodeURIComponent(u.id)}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Deleted user ${u.name}`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not delete user');
+      }
+    });
   };
 
   const [selectedLotNos, setSelectedLotNos] = useState<number[]>([]);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
-  const handleDeleteLot = async (lotNo: number) => {
+  const handleDeleteLot = (lotNo: number) => {
     if (!canDelete) return;
-    await fetch(`/api/production/lots?lot_no=${lotNo}`, { method: 'DELETE' });
-    setSelectedLotNos((prev) => prev.filter((n) => n !== lotNo));
-    showToast(`Deleted Lot #${lotNo}`);
-    await fetchData();
+    requireActionPassword(`Delete Lot #${lotNo}`, async () => {
+      await fetch(`/api/production/lots?lot_no=${lotNo}`, { method: 'DELETE' });
+      setSelectedLotNos((prev) => prev.filter((n) => n !== lotNo));
+      showToast(`Deleted Lot #${lotNo}`);
+      await fetchData();
+    });
   };
 
-  const handleBulkDeleteLots = async () => {
+  const handleBulkDeleteLots = () => {
     if (!canDelete || selectedLotNos.length === 0) return;
-    setIsBulkDeleting(true);
-    try {
-      const res = await fetch('/api/production/lots', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lot_nos: selectedLotNos }),
-      });
-      const json = await res.json();
-      if (json.success) {
-        showToast(`Deleted ${json.deletedCount ?? selectedLotNos.length} lots`);
-        setSelectedLotNos([]);
-        await fetchData();
-      } else {
-        showToast(json.error || 'Bulk delete failed');
+    requireActionPassword(`Delete ${selectedLotNos.length} Selected Lots`, async () => {
+      setIsBulkDeleting(true);
+      try {
+        const res = await fetch('/api/production/lots', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lot_nos: selectedLotNos }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          showToast(`Deleted ${json.deletedCount ?? selectedLotNos.length} lots`);
+          setSelectedLotNos([]);
+          await fetchData();
+        } else {
+          showToast(json.error || 'Bulk delete failed');
+        }
+      } finally {
+        setIsBulkDeleting(false);
       }
-    } finally {
-      setIsBulkDeleting(false);
-    }
+    });
   };
 
-  const handleDeletePayment = async (paymentId: string) => {
+  const handleDeletePayment = (paymentId: string) => {
     if (!canDelete) return;
-    await fetch(`/api/production/workers?payment_id=${encodeURIComponent(paymentId)}`, { method: 'DELETE' });
-    showToast(`Deleted payment ${paymentId}`);
-    await fetchData();
+    requireActionPassword(`Delete Payment ${paymentId}`, async () => {
+      await fetch(`/api/production/workers?payment_id=${encodeURIComponent(paymentId)}`, { method: 'DELETE' });
+      showToast(`Deleted payment ${paymentId}`);
+      await fetchData();
+    });
   };
 
-  const handleDeleteContractor = async (contractorId: string, name: string) => {
+  const handleDeleteContractor = (contractorId: string, name: string) => {
     if (!canDelete) return;
-    await fetch(`/api/production/workers?contractor_id=${encodeURIComponent(contractorId)}`, { method: 'DELETE' });
-    showToast(`Deleted contractor ${name}`);
-    await fetchData();
+    requireActionPassword(`Delete Contractor: ${name}`, async () => {
+      await fetch(`/api/production/workers?contractor_id=${encodeURIComponent(contractorId)}`, { method: 'DELETE' });
+      showToast(`Deleted contractor ${name}`);
+      await fetchData();
+    });
   };
 
   const handleSaveFabric = async () => {
@@ -450,11 +478,13 @@ export default function ProductionPage() {
     }
   };
 
-  const handleDeleteFabric = async (id: string, name: string) => {
+  const handleDeleteFabric = (id: string, name: string) => {
     if (!canDelete) return;
-    await fetch(`/api/production/fabric?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    showToast(`Deleted fabric ${name}`);
-    await fetchData();
+    requireActionPassword(`Delete Fabric: ${name}`, async () => {
+      await fetch(`/api/production/fabric?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      showToast(`Deleted fabric ${name}`);
+      await fetchData();
+    });
   };
 
   useEffect(() => {
@@ -578,18 +608,20 @@ export default function ProductionPage() {
   };
 
   const openEditProduct = (p: CustomProduct) => {
-    setEditingProduct(p);
-    setProdCode(p.code);
-    setProdName(p.name);
-    setProdCategory(p.category);
-    setProdGsm(p.gsm);
-    setProdSizes(p.sizes);
-    setProdJobRate(String(p.job_work_rate));
-    setProdWholesaleRate(String(p.wholesale_rate));
-    setProdImage(p.image);
-    setProdNotes(p.notes || '');
-    setProdDefaultFabricId(p.default_fabric_id || '');
-    setShowProductModal(true);
+    requireActionPassword(`Edit Product: ${p.code}`, () => {
+      setEditingProduct(p);
+      setProdCode(p.code);
+      setProdName(p.name);
+      setProdCategory(p.category);
+      setProdGsm(p.gsm);
+      setProdSizes(p.sizes);
+      setProdJobRate(String(p.job_work_rate));
+      setProdWholesaleRate(String(p.wholesale_rate));
+      setProdImage(p.image);
+      setProdNotes(p.notes || '');
+      setProdDefaultFabricId(p.default_fabric_id || '');
+      setShowProductModal(true);
+    });
   };
 
   const handleProdImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -640,10 +672,12 @@ export default function ProductionPage() {
     }
   };
 
-  const handleDeleteProduct = async (id: string, code: string) => {
-    await fetch(`/api/production/products?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-    showToast(`Deleted ${code}`);
-    await fetchData();
+  const handleDeleteProduct = (id: string, code: string) => {
+    requireActionPassword(`Delete Product: ${code}`, async () => {
+      await fetch(`/api/production/products?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      showToast(`Deleted ${code}`);
+      await fetchData();
+    });
   };
 
   const openAddLotModal = () => {
@@ -3160,6 +3194,76 @@ export default function ProductionPage() {
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+        {/* Edit / Delete Password Confirmation Modal */}
+        {actionAuthModal && (
+          <div className="fixed inset-0 z-[260] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-xs rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Password Required</div>
+                  <div className="text-[11px] text-amber-300 truncate max-w-[200px]">{actionAuthModal.title}</div>
+                </div>
+                <button onClick={() => setActionAuthModal(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (actionAuthPin.trim() !== EDIT_DELETE_PASS) {
+                    setActionAuthError('Incorrect password! Enter 1234 to proceed.');
+                    return;
+                  }
+                  setIsVerifyingAction(true);
+                  try {
+                    const fn = actionAuthModal.onSuccess;
+                    setActionAuthModal(null);
+                    await fn();
+                  } finally {
+                    setIsVerifyingAction(false);
+                  }
+                }}
+                className="p-5 space-y-3.5"
+              >
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Enter Edit / Delete Password</label>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    autoFocus
+                    value={actionAuthPin}
+                    onChange={(e) => {
+                      setActionAuthPin(e.target.value);
+                      setActionAuthError('');
+                    }}
+                    placeholder="••••"
+                    className="w-full px-3 py-2.5 text-center text-lg font-black tracking-widest rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                    style={{ borderColor: actionAuthError ? '#f43f5e' : '#e5e7eb' }}
+                  />
+                  {actionAuthError && (
+                    <div className="mt-1.5 text-[11px] font-bold text-rose-600">{actionAuthError}</div>
+                  )}
+                </div>
+                <div className="flex gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setActionAuthModal(null)}
+                    className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isVerifyingAction || !actionAuthPin.trim()}
+                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    {isVerifyingAction ? 'Checking…' : 'Confirm'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
