@@ -772,9 +772,9 @@ export default function LineProductionDemoPage() {
       fabric_batch: scanResult.fabric_batch || '',
       fabric_shrinkage: scanResult.fabric_shrinkage || '',
       balance_fabric_qty: scanResult.balance_fabric_qty || '',
-      cutting_master: 'Scanned',
-      line_incharge: '',
-      hod: '',
+      cutting_master: scanResult.cutting_master || '',
+      line_incharge: scanResult.line_incharge || '',
+      hod: scanResult.hod || '',
       rows,
       allocations: {},
     };
@@ -1033,12 +1033,23 @@ export default function LineProductionDemoPage() {
                 <p className="text-xs text-slate-500 max-w-md mx-auto">
                   Start from zero by clicking &ldquo;New Cutting Sheet&rdquo;, scan a sheet in AI Scanner, or load Sample Challan #1096.
                 </p>
-                <div className="flex justify-center gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                   <button onClick={handleLoadSample} className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600">
                     Load Sample #1096
                   </button>
                   <button onClick={() => setShowCuttingModal(true)} className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-200">
                     + New Cutting Sheet
+                  </button>
+                  <button
+                    onClick={() => {
+                      setScanType('cutting');
+                      setScanResult(null);
+                      setScanError('');
+                      setActiveTab('scanner');
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 flex items-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> Scan Cutting Sheet
                   </button>
                 </div>
               </div>
@@ -1055,13 +1066,25 @@ export default function LineProductionDemoPage() {
                         {activeChallan.brand} — {activeChallan.style_name} ({activeChallan.style_description})
                       </h2>
                     </div>
-                    <div className="flex items-center gap-3 text-right text-xs">
+                    <div className="flex items-center gap-2 text-right text-xs">
                       <div>
                         <div className="font-bold text-slate-700">Date: {activeChallan.date}</div>
                         {activeChallan.fabric_batch && (
                           <div className="text-[11px] text-indigo-600 font-semibold">{activeChallan.fabric_batch}</div>
                         )}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setScanType('cutting');
+                          setScanResult(null);
+                          setScanError('');
+                          setActiveTab('scanner');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 flex items-center gap-1"
+                      >
+                        <Sparkles className="w-3 h-3" /> Scan Sheet 1
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleDeleteChallan(activeChallan.id, activeChallan.challan_no)}
@@ -1161,11 +1184,50 @@ export default function LineProductionDemoPage() {
                   </table>
                 </div>
 
-                {/* Signatures Footer */}
-                <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-between gap-3 text-[11px] text-slate-500">
-                  <span>Cutting Master: <b className="text-slate-800">{activeChallan.cutting_master || '—'}</b></span>
-                  <span>Line Incharge: <b className="text-slate-800">{activeChallan.line_incharge || '—'}</b></span>
-                  <span>HOD: <b className="text-slate-800">{activeChallan.hod || '—'}</b></span>
+                {/* Signatures Footer (Editable) */}
+                <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-slate-500">
+                  <label className="flex items-center gap-2">
+                    <span className="whitespace-nowrap font-semibold">Cutting Master:</span>
+                    <input
+                      value={activeChallan.cutting_master || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setChallans((prev) =>
+                          prev.map((c) => (c.id === activeChallan.id ? { ...c, cutting_master: val } : c))
+                        );
+                      }}
+                      placeholder="Enter Cutting Master name"
+                      className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-800 font-bold text-xs focus:outline-none focus:border-indigo-500"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="whitespace-nowrap font-semibold">Line Incharge:</span>
+                    <input
+                      value={activeChallan.line_incharge || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setChallans((prev) =>
+                          prev.map((c) => (c.id === activeChallan.id ? { ...c, line_incharge: val } : c))
+                        );
+                      }}
+                      placeholder="Enter Line Incharge"
+                      className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-800 font-bold text-xs focus:outline-none focus:border-indigo-500"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span className="whitespace-nowrap font-semibold">HOD:</span>
+                    <input
+                      value={activeChallan.hod || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setChallans((prev) =>
+                          prev.map((c) => (c.id === activeChallan.id ? { ...c, hod: val } : c))
+                        );
+                      }}
+                      placeholder="Enter HOD"
+                      className="flex-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-800 font-bold text-xs focus:outline-none focus:border-indigo-500"
+                    />
+                  </label>
                 </div>
               </div>
             )}
@@ -1190,10 +1252,54 @@ export default function LineProductionDemoPage() {
                       Every operation&apos;s operator splits are checksum-verified against {getChallanTotal(activeChallan)} pcs
                     </div>
                   </div>
-                  <div className="text-xs font-bold text-indigo-600">
-                    Style {activeChallan.style_code} · Total Rate: ₹{styleTotalRate.toFixed(2)}/pc
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-xs font-bold text-indigo-600">
+                      Style {activeChallan.style_code} · Total Rate: ₹{styleTotalRate.toFixed(2)}/pc
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScanType('operations');
+                        setScanResult(null);
+                        setScanError('');
+                        setActiveTab('scanner');
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-[11px] font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 flex items-center gap-1"
+                    >
+                      <Sparkles className="w-3 h-3" /> Scan Sheet 2
+                    </button>
                   </div>
                 </div>
+
+                {/* Assigned Operators Summary Bar */}
+                {(() => {
+                  const opTotals: Record<string, number> = {};
+                  Object.values(activeChallan.allocations || {}).forEach((splits) => {
+                    splits.forEach((sp) => {
+                      const nm = sp.operator_name?.trim();
+                      if (!nm) return;
+                      opTotals[nm] = (opTotals[nm] || 0) + (Number(sp.qty) || 0);
+                    });
+                  });
+                  const entries = Object.entries(opTotals);
+                  return (
+                    <div className="px-4 sm:px-5 py-2.5 bg-indigo-50/60 border-b border-slate-200 flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="font-bold text-slate-700">Assigned Operators:</span>
+                      {entries.length === 0 ? (
+                        <span className="text-slate-400 italic">No operators assigned yet — click &ldquo;+ Assign&rdquo; or &ldquo;Scan Sheet 2&rdquo;.</span>
+                      ) : (
+                        entries.map(([name, total]) => (
+                          <span
+                            key={name}
+                            className="px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-indigo-800 font-bold"
+                          >
+                            {name} ({total} pcs)
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
@@ -1872,11 +1978,25 @@ export default function LineProductionDemoPage() {
                       const sum = (op.allocations || []).reduce((s: number, a: any) => s + (Number(a.qty) || 0), 0);
                       const ok = sum === Number(scanResult.qty);
                       return (
-                        <div key={i} className="px-3 py-2 flex items-center justify-between gap-2">
-                          <span className="font-bold truncate">{op.op_name}</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                            {sum}/{scanResult.qty} {ok ? '✓' : 'Check'}
-                          </span>
+                        <div key={i} className="px-3 py-2 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold truncate">{op.op_name}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                              {sum}/{scanResult.qty} {ok ? '✓' : 'Check'}
+                            </span>
+                          </div>
+                          {(op.allocations || []).length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {(op.allocations || []).map((a: any, aIdx: number) => (
+                                <span
+                                  key={aIdx}
+                                  className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 text-[10px] font-semibold"
+                                >
+                                  {a.operator_name}: <b>{a.qty}</b>
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

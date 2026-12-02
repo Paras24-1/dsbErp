@@ -51,6 +51,9 @@ export async function POST(req: Request) {
   "fabric_batch": "string",
   "fabric_shrinkage": "string",
   "balance_fabric_qty": "string",
+  "cutting_master": "string",
+  "line_incharge": "string",
+  "hod": "string",
   "rows": [
     {
       "colour": "string",
