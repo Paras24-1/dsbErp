@@ -12,7 +12,7 @@ import {
   Calendar, Eye, Check, X, Clock, Award, Video, Home, Package, Store,
   LogOut, Settings, ChevronDown, Activity, Zap, Users, TrendingDown,
   IndianRupee, Hash, Gauge, Bell, Moon, Sun, Menu, ArrowUpRight,
-  Box, Truck, BookOpen, PieChart, Wallet, FileText
+  Box, Truck, BookOpen, PieChart, Wallet, FileText, MapPin, Navigation, AlertTriangle
 } from 'lucide-react';
 
 interface LotRow {
@@ -64,6 +64,7 @@ const NAV_ITEMS = [
   { id: 'kanban', label: 'Kanban Board', icon: LayoutGrid, section: 'main' },
   { id: 'scanner', label: 'AI Scanner', icon: Sparkles, section: 'main' },
   { id: 'wages', label: 'Tailor Wages', icon: Wallet, section: 'main' },
+  { id: 'attendance', label: 'Attendance (GPS)', icon: MapPin, section: 'main' },
   { id: 'analytics', label: 'Analytics', icon: BarChart3, section: 'main' },
   { id: 'assistant', label: 'AI Assistant', icon: Bot, section: 'main' },
 ];
@@ -77,9 +78,162 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 
 export default function ProductionPage() {
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'analytics' | 'assistant'
+    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'attendance' | 'analytics' | 'assistant'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Geofenced Attendance States
+  const [attendanceRecords, setAttendanceRecords] = useState<Array<{
+    id: string;
+    date: string;
+    employee_name: string;
+    punch_in: string;
+    punch_out?: string;
+    hours?: string;
+    distance_m: number;
+    status: 'Present' | 'Late';
+  }>>([]);
+  const [geofence, setGeofence] = useState({
+    factory_name: 'DS Bajaj Factory Unit',
+    lat: 30.901,
+    lng: 75.8573,
+    radius_m: 150,
+    shift_start: '09:30',
+  });
+  const [attEmpName, setAttEmpName] = useState('');
+  const [attDateFilter, setAttDateFilter] = useState('');
+  const [isPunching, setIsPunching] = useState(false);
+  const [attError, setAttError] = useState('');
+  const [attStatusMsg, setAttStatusMsg] = useState('');
+  const [simulateOutside, setSimulateOutside] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedAtt = localStorage.getItem('dsb_attendance_v1');
+      if (savedAtt) {
+        const parsed = JSON.parse(savedAtt);
+        if (Array.isArray(parsed.attendanceRecords)) setAttendanceRecords(parsed.attendanceRecords);
+        if (parsed.geofence) setGeofence(parsed.geofence);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('dsb_attendance_v1', JSON.stringify({ attendanceRecords, geofence }));
+    } catch {}
+  }, [attendanceRecords, geofence]);
+
+  const handleSetFactoryLocation = () => {
+    if (!navigator.geolocation) {
+      setAttError('GPS is not supported in this browser.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGeofence((prev) => ({
+          ...prev,
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        }));
+        setAttError('');
+        setAttStatusMsg('Factory GPS location updated to your current position!');
+      },
+      (err) => setAttError(`Location error: ${err.message}`),
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handlePunchAttendance = async (type: 'in' | 'out') => {
+    const name = attEmpName.trim();
+    if (!name) {
+      setAttError('Please enter or select an employee name.');
+      return;
+    }
+    setIsPunching(true);
+    setAttError('');
+    setAttStatusMsg('');
+
+    const verifyWithCoords = async (empLat: number, empLng: number) => {
+      try {
+        const res = await fetch('/api/production/attendance', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            employee_name: name,
+            type,
+            employee_lat: empLat,
+            employee_lng: empLng,
+            factory_lat: geofence.lat,
+            factory_lng: geofence.lng,
+            radius_m: geofence.radius_m,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+          setAttError(json.error || 'Outside factory radius!');
+          return;
+        }
+        const today = json.date;
+        const timeNow = json.time;
+        if (type === 'in') {
+          const isLate = timeNow > geofence.shift_start;
+          setAttendanceRecords((prev) => [
+            {
+              id: `ATT-${Date.now().toString().slice(-4)}`,
+              date: today,
+              employee_name: json.employee_name,
+              punch_in: timeNow,
+              distance_m: json.distance_m,
+              status: isLate ? 'Late' : 'Present',
+            },
+            ...prev,
+          ]);
+          setAttStatusMsg(`Punched IN: ${json.employee_name} at ${timeNow} (${json.distance_m}m from factory)`);
+        } else {
+          const idx = attendanceRecords.findIndex(
+            (a) => a.date === today && a.employee_name.toLowerCase() === json.employee_name.toLowerCase() && !a.punch_out
+          );
+          if (idx === -1) {
+            setAttError(`No open Punch-In found for ${json.employee_name} today.`);
+            return;
+          }
+          const calcHrs = (inT: string, outT: string) => {
+            const [ih, im] = inT.split(':').map(Number);
+            const [oh, om] = outT.split(':').map(Number);
+            const mins = Math.max(0, oh * 60 + om - (ih * 60 + im));
+            return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+          };
+          setAttendanceRecords((prev) =>
+            prev.map((a, i) => (i === idx ? { ...a, punch_out: timeNow, hours: calcHrs(a.punch_in, timeNow) } : a))
+          );
+          setAttStatusMsg(`Punched OUT: ${json.employee_name} at ${timeNow} (${json.distance_m}m from factory)`);
+        }
+      } finally {
+        setIsPunching(false);
+      }
+    };
+
+    if (simulateOutside) {
+      await verifyWithCoords(geofence.lat + 0.006, geofence.lng + 0.006);
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      setIsPunching(false);
+      setAttError('GPS is not supported in this browser.');
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => verifyWithCoords(pos.coords.latitude, pos.coords.longitude),
+      (err) => {
+        setIsPunching(false);
+        setAttError(`GPS Permission Required: ${err.message}`);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   // Data
   const [lots, setLots] = useState<LotRow[]>([]);
@@ -289,6 +443,7 @@ export default function ProductionPage() {
     kanban: { title: 'Kanban Board', subtitle: 'Drag-view by production stage' },
     scanner: { title: 'AI Scanner Studio', subtitle: 'Scan lot register with Gemini Vision' },
     wages: { title: 'Tailor Wages & Passbooks', subtitle: `${workers.length} tailors · ₹${totalWagesPending.toLocaleString('en-IN')} pending` },
+    attendance: { title: 'Attendance (GPS Geofenced)', subtitle: `${geofence.factory_name} · Radius ${geofence.radius_m}m` },
     analytics: { title: 'Production Analytics', subtitle: 'Trends, output & factory performance' },
     assistant: { title: 'AI Factory Assistant', subtitle: 'Ask anything in Hindi or English' },
   };
@@ -1212,6 +1367,260 @@ export default function ProductionPage() {
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW: GEOFENCED ATTENDANCE (GPS RADIUS)
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'attendance' && (
+            <div className="px-6 pb-8 pt-4 space-y-5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Employee Punch-In / Out */}
+                <div className="rounded-2xl border p-5 bg-white space-y-4" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <MapPin className="w-4 h-4 text-indigo-600" /> Employee GPS Punch-In / Out
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        Allowed only within <b>{geofence.radius_m}m</b> of {geofence.factory_name}
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Geofence Active
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Employee / Tailor Name</label>
+                    <input
+                      value={attEmpName}
+                      onChange={(e) => setAttEmpName(e.target.value)}
+                      placeholder="Enter employee name or pick below…"
+                      className="w-full px-3 py-2 text-xs font-bold rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                    {workers.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {workers.slice(0, 8).map((w) => (
+                          <button
+                            key={w.id}
+                            type="button"
+                            onClick={() => setAttEmpName(w.name)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                              attEmpName === w.name ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {w.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs cursor-pointer">
+                    <span className="font-semibold text-amber-900">Simulate Outside Factory (~900m away)</span>
+                    <input
+                      type="checkbox"
+                      checked={simulateOutside}
+                      onChange={(e) => {
+                        setSimulateOutside(e.target.checked);
+                        setAttError('');
+                      }}
+                      className="w-4 h-4 accent-amber-600"
+                    />
+                  </label>
+
+                  {attError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <span>{attError}</span>
+                    </div>
+                  )}
+                  {attStatusMsg && (
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                      <span>{attStatusMsg}</span>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <button
+                      onClick={() => handlePunchAttendance('in')}
+                      disabled={isPunching}
+                      className="py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50 flex items-center justify-center gap-1.5"
+                      style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                    >
+                      <Clock className="w-3.5 h-3.5" /> {isPunching ? 'Checking GPS…' : 'Punch In'}
+                    </button>
+                    <button
+                      onClick={() => handlePunchAttendance('out')}
+                      disabled={isPunching}
+                      className="py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50 flex items-center justify-center gap-1.5"
+                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    >
+                      <Clock className="w-3.5 h-3.5" /> {isPunching ? 'Checking GPS…' : 'Punch Out'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Factory Geofence Setup */}
+                <div className="rounded-2xl border p-5 bg-white space-y-3" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Factory Geofence Setup (Owner)</div>
+                      <div className="text-xs text-slate-500">Set factory coordinates &amp; allowed punch-in radius</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSetFactoryLocation}
+                      className="px-3 py-1.5 rounded-xl text-[11px] font-bold text-white bg-slate-900 hover:bg-slate-800 flex items-center gap-1"
+                    >
+                      <Navigation className="w-3 h-3" /> Use My Location
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="col-span-2">
+                      <label className="font-semibold text-slate-600 block mb-1">Factory Name</label>
+                      <input
+                        value={geofence.factory_name}
+                        onChange={(e) => setGeofence((p) => ({ ...p, factory_name: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Factory Latitude</label>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        value={geofence.lat}
+                        onChange={(e) => setGeofence((p) => ({ ...p, lat: Number(e.target.value) || 0 }))}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Factory Longitude</label>
+                      <input
+                        type="number"
+                        step="0.000001"
+                        value={geofence.lng}
+                        onChange={(e) => setGeofence((p) => ({ ...p, lng: Number(e.target.value) || 0 }))}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Allowed Radius</label>
+                      <select
+                        value={geofence.radius_m}
+                        onChange={(e) => setGeofence((p) => ({ ...p, radius_m: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                      >
+                        <option value={50}>50 meters</option>
+                        <option value={100}>100 meters</option>
+                        <option value={150}>150 meters (Recommended)</option>
+                        <option value={250}>250 meters</option>
+                        <option value={500}>500 meters</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-600 block mb-1">Shift Start (Late After)</label>
+                      <input
+                        type="time"
+                        value={geofence.shift_start}
+                        onChange={(e) => setGeofence((p) => ({ ...p, shift_start: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Daily Attendance Register */}
+              <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                <div className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-2 bg-slate-50" style={{ borderColor: '#f3f4f6' }}>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">Daily Attendance Register</div>
+                    <div className="text-xs text-slate-400">GPS-verified punch-in/out logs with distance &amp; working hours</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="date"
+                      value={attDateFilter}
+                      onChange={(e) => setAttDateFilter(e.target.value)}
+                      className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white"
+                    />
+                    {attDateFilter && (
+                      <button onClick={() => setAttDateFilter('')} className="text-xs font-bold text-indigo-600">
+                        All Dates
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        const rows = attendanceRecords
+                          .filter((a) => !attDateFilter || a.date === attDateFilter)
+                          .map((a) => [a.date, a.employee_name, a.punch_in, a.punch_out || '', a.hours || '', `${a.distance_m}m`, a.status]);
+                        const csv = [['Date', 'Employee', 'Punch In', 'Punch Out', 'Hours', 'Distance', 'Status'], ...rows]
+                          .map((r) => r.join(','))
+                          .join('\n');
+                        const blob = new Blob([csv], { type: 'text/csv' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `attendance-${attDateFilter || 'all'}.csv`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export CSV
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr style={{ background: '#f9fafb' }}>
+                        {['Date', 'Employee', 'Punch In', 'Punch Out', 'Hours', 'GPS Distance', 'Status'].map((h) => (
+                          <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {attendanceRecords.filter((a) => !attDateFilter || a.date === attDateFilter).length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-8 text-center text-slate-400">No attendance logs yet — punch in above to test GPS geofencing</td>
+                        </tr>
+                      ) : (
+                        attendanceRecords
+                          .filter((a) => !attDateFilter || a.date === attDateFilter)
+                          .map((a) => (
+                            <tr key={a.id} className="hover:bg-slate-50">
+                              <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{a.date}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900">{a.employee_name}</td>
+                              <td className="px-4 py-3 font-mono font-bold text-emerald-700">{a.punch_in}</td>
+                              <td className="px-4 py-3 font-mono text-slate-700">{a.punch_out || '—'}</td>
+                              <td className="px-4 py-3 font-semibold text-indigo-600">{a.hours || 'Active'}</td>
+                              <td className="px-4 py-3 text-slate-600">{a.distance_m}m</td>
+                              <td className="px-4 py-3">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    a.status === 'Present'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                  }`}
+                                >
+                                  {a.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
