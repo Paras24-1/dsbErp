@@ -1318,7 +1318,59 @@ export default function LineProductionDemoPage() {
                 Select or create a Cutting Challan first.
               </div>
             ) : (
-              <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm">
+              <div className="space-y-4">
+                {/* Challan Selector List */}
+                <div className="rounded-2xl bg-white border border-slate-200 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-800">
+                      Select Challan for Operations ({challans.length})
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScanType('operations');
+                        setScanResult(null);
+                        setScanError('');
+                        setActiveTab('scanner');
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 flex items-center gap-1"
+                    >
+                      <Sparkles className="w-3 h-3" /> Scan Sheet 2
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {challans.map((ch) => {
+                      const isSelected = ch.id === activeChallan.id;
+                      const totalPcs = getChallanTotal(ch);
+                      const assignedOps = Object.values(ch.allocations || {}).filter((s) => s.length > 0).length;
+                      return (
+                        <div
+                          key={ch.id}
+                          onClick={() => setSelectedChallanId(ch.id)}
+                          className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                            isSelected
+                              ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
+                              : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-black text-slate-900">#{ch.challan_no}</span>
+                            <span className="text-[10px] font-semibold text-slate-500">{ch.date}</span>
+                          </div>
+                          <div className="text-[11px] font-semibold text-slate-700 truncate mt-0.5">
+                            {ch.brand || '—'} {ch.style_name ? `· ${ch.style_name}` : ''}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] text-slate-500">
+                            <span className="font-bold text-emerald-700">{totalPcs} pcs</span>
+                            <span>· {assignedOps}/{operations.length} ops assigned</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm">
                 <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
                   <div>
                     <div className="text-sm font-bold text-slate-900">
@@ -1456,6 +1508,7 @@ export default function LineProductionDemoPage() {
                     </tbody>
                   </table>
                 </div>
+              </div>
               </div>
             )}
           </div>
