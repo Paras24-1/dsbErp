@@ -114,7 +114,6 @@ export default function ProductionPage() {
   const [isPunching, setIsPunching] = useState(false);
   const [attError, setAttError] = useState('');
   const [attStatusMsg, setAttStatusMsg] = useState('');
-  const [simulateOutside, setSimulateOutside] = useState(false);
 
   const matchedAttEmployee = useMemo(
     () => attEmployees.find((e) => e.pin === attPinInput.trim()) || null,
@@ -230,11 +229,6 @@ export default function ProductionPage() {
         setIsPunching(false);
       }
     };
-
-    if (simulateOutside) {
-      await verifyWithCoords(geofence.lat + 0.006, geofence.lng + 0.006);
-      return;
-    }
 
     if (!navigator.geolocation) {
       setIsPunching(false);
@@ -1473,19 +1467,6 @@ export default function ProductionPage() {
                       </div>
                     )}
                   </div>
-
-                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs cursor-pointer">
-                    <span className="font-semibold text-amber-900">Simulate Outside Factory (~900m away)</span>
-                    <input
-                      type="checkbox"
-                      checked={simulateOutside}
-                      onChange={(e) => {
-                        setSimulateOutside(e.target.checked);
-                        setAttError('');
-                      }}
-                      className="w-4 h-4 accent-amber-600"
-                    />
-                  </label>
 
                   {attError && (
                     <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-start gap-2">
