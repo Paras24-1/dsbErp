@@ -8,13 +8,20 @@ function extractJsonArray(text: string): any[] {
   if (!text) return [];
   try {
     const clean = text.replace(/```json|```/g, '').trim();
-    return JSON.parse(clean);
+    const parsed = JSON.parse(clean);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object') {
+      const arrVal = Object.values(parsed).find((v) => Array.isArray(v));
+      if (Array.isArray(arrVal)) return arrVal;
+    }
+    return [];
   } catch (e1) {
     const start = text.indexOf('[');
     const end = text.lastIndexOf(']');
     if (start !== -1 && end !== -1 && end > start) {
       try {
-        return JSON.parse(text.substring(start, end + 1));
+        const sub = JSON.parse(text.substring(start, end + 1));
+        return Array.isArray(sub) ? sub : [];
       } catch (e2) {
         console.error('Failed to parse JSON substring:', e2);
       }
@@ -117,9 +124,13 @@ export async function POST(req: Request) {
       base64Data = rawImage;
     }
 
+    if (!GEMINI_API_KEY) {
+      return NextResponse.json({ success: false, error: 'GEMINI_API_KEY is not configured in Environment Variables.' }, { status: 500 });
+    }
+
     let parsedLots: any[] = [];
 
-    if (base64Data && GEMINI_API_KEY) {
+    if (base64Data) {
       try {
         const prompt = `You are an expert production clerk for DS Bajaj & Sons, a garment manufacturing factory in Ludhiana, Punjab.
 Examine this handwritten factory Lot Register sheet carefully.
@@ -155,10 +166,6 @@ For single-tailor lots, set split_part: null.
 
 Extract every row from top to bottom. Return ONLY a valid JSON array of objects with keys:
 lot_no, date, code, master, factory, size, weight, pieces, colour, worker_name, challan_no, split_part`;
-
-        if (!GEMINI_API_KEY) {
-          return NextResponse.json({ success: false, error: 'GEMINI_API_KEY is not configured in Environment Variables.' }, { status: 500 });
-        }
 
         const payload = {
           contents: [{
