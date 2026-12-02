@@ -270,10 +270,11 @@ export default function ProductionPage() {
     // 3. Job-Work Lots
     addSection(
       '3. Job-Work Lots',
-      [['Lot #', 'Date', 'Code', 'Contractor', 'Given', 'Recd', 'Rej', 'Short', 'Pending', 'Rate', 'Payable', 'Stage']],
+      [['Lot #', 'Date', 'Days Pending', 'Code', 'Contractor', 'Given', 'Recd', 'Rej', 'Short', 'Pending', 'Rate', 'Payable', 'Stage']],
       lots.map((l) => [
         `#${l.lot_no}`,
         l.date,
+        getPending(l) > 0 ? `${getDaysPending(l)}d` : 'Closed',
         l.code,
         l.worker_name,
         getGiven(l),
@@ -1028,6 +1029,15 @@ export default function ProductionPage() {
   const getRejection = (l: LotRow) => Number(l.rejection_qty ?? 0) || 0;
   const getShortage = (l: LotRow) => Number(l.shortage_qty ?? 0) || 0;
   const getPending = (l: LotRow) => Math.max(0, getGiven(l) - (getReceived(l) + getRejection(l) + getShortage(l)));
+  const getDaysPending = (l: LotRow) => {
+    if (getPending(l) <= 0 || !l.date) return 0;
+    const d = new Date(l.date);
+    if (Number.isNaN(d.getTime())) return 0;
+    const now = new Date();
+    const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const lotMid = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    return Math.max(0, Math.floor((todayMid - lotMid) / 86400000));
+  };
 
   // KPIs
   const totalGivenPcs = useMemo(() => lots.reduce((acc, l) => acc + getGiven(l), 0), [lots]);
@@ -1446,6 +1456,17 @@ export default function ProductionPage() {
                               <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-amber-50 text-amber-700 border border-amber-200">
                                 {pending} pending
                               </span>
+                              <div className="mt-1">
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                                  style={{
+                                    background: getDaysPending(lot) > 7 ? '#fef2f2' : getDaysPending(lot) > 3 ? '#fffbeb' : '#f1f5f9',
+                                    color: getDaysPending(lot) > 7 ? '#dc2626' : getDaysPending(lot) > 3 ? '#d97706' : '#475569',
+                                  }}
+                                >
+                                  {getDaysPending(lot) === 0 ? 'Today' : `${getDaysPending(lot)}d old`}
+                                </span>
+                              </div>
                             </td>
                             <td className="px-4 py-3 font-bold text-slate-800">₹{lot.wage_earned.toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3">
@@ -1609,10 +1630,11 @@ export default function ProductionPage() {
                   onClick={() =>
                     downloadCsv(
                       `jobwork-lots-${new Date().toISOString().slice(0, 10)}.csv`,
-                      ['Lot #', 'Date', 'Design Code', 'Contractor', 'Unit', 'Given Pcs', 'Received Pcs', 'Rejection Pcs', 'Shortage Pcs', 'Pending Pcs', 'Rate (₹)', 'Payable (₹)', 'Stage', 'Fabric', 'Meters Used', 'Notes'],
+                      ['Lot #', 'Date', 'Days Pending', 'Design Code', 'Contractor', 'Unit', 'Given Pcs', 'Received Pcs', 'Rejection Pcs', 'Shortage Pcs', 'Pending Pcs', 'Rate (₹)', 'Payable (₹)', 'Stage', 'Fabric', 'Meters Used', 'Notes'],
                       filteredLots.map((l) => [
                         l.lot_no,
                         l.date,
+                        getPending(l) > 0 ? getDaysPending(l) : 0,
                         l.code,
                         l.worker_name,
                         l.factory || 'UNIT-A',
@@ -1719,7 +1741,18 @@ export default function ProductionPage() {
                               </td>
                               <td className="px-3 py-2.5">
                                 {pending > 0 ? (
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-200">{pending}</span>
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-200">{pending}</span>
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap"
+                                      style={{
+                                        background: getDaysPending(lot) > 7 ? '#fef2f2' : getDaysPending(lot) > 3 ? '#fffbeb' : '#f1f5f9',
+                                        color: getDaysPending(lot) > 7 ? '#dc2626' : getDaysPending(lot) > 3 ? '#d97706' : '#475569',
+                                      }}
+                                    >
+                                      {getDaysPending(lot) === 0 ? 'Today' : `${getDaysPending(lot)}d pending`}
+                                    </span>
+                                  </div>
                                 ) : (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">0</span>
                                 )}
