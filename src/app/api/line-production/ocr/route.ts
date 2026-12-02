@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'AIzaSyCTlYjv1J9GaRc527VxdNUswUJEGQWWl9M';
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 
 function extractJsonObject(text: string): any {
   if (!text) return null;
@@ -24,6 +24,12 @@ function extractJsonObject(text: string): any {
 export async function POST(req: Request) {
   try {
     const { image, sheetType } = await req.json();
+    if (!GEMINI_API_KEY) {
+      return NextResponse.json(
+        { success: false, error: 'GEMINI_API_KEY is not configured in Vercel Environment Variables.' },
+        { status: 500 }
+      );
+    }
     if (!image) {
       return NextResponse.json({ success: false, error: 'No image provided' }, { status: 400 });
     }
