@@ -1,0 +1,1366 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Scissors,
+  Layers,
+  Users,
+  Wallet,
+  Sparkles,
+  Plus,
+  Trash2,
+  CheckCircle2,
+  AlertTriangle,
+  Printer,
+  Menu,
+  X,
+  Upload,
+  RotateCcw,
+  FileSpreadsheet,
+  IndianRupee,
+  ClipboardCheck,
+  Edit3,
+} from 'lucide-react';
+
+// ── Exact Sizes from Cutting Format Sheet ──────────────────────────────────
+const ALL_SIZES = ['18', '20', '22', '24', '26', '28', '30', '32', '34', '36', '38', '40', '42', '44', '46', '48'];
+const DEFAULT_ACTIVE_SIZES = ['38', '40', '42', '44'];
+
+// ── Exact 32 Operations + Bartek from Style Rate Sheet (Total = ₹35.25/pc) ─
+interface OperationRate {
+  id: string;
+  op_name: string;
+  rates: Record<string, number>;
+}
+
+const DEFAULT_STYLES = ['W.D.P 006', 'W.D.P 007', 'W.D.P 005'];
+
+const DEFAULT_OPERATIONS: OperationRate[] = [
+  { id: 'op-1', op_name: 'OVERLOCK FRONT POCKET', rates: { 'W.D.P 006': 1.2, 'W.D.P 007': 1.2, 'W.D.P 005': 1.2 } },
+  { id: 'op-2', op_name: 'POCKET FRONT DOUBLE ZIPPER', rates: { 'W.D.P 006': 5.0, 'W.D.P 007': 5.0, 'W.D.P 005': 5.0 } },
+  { id: 'op-3', op_name: 'SIDE POCKET BRAND LABEL TAKING', rates: { 'W.D.P 006': 1.5, 'W.D.P 007': 1.5, 'W.D.P 005': 1.5 } },
+  { id: 'op-4', op_name: 'FRONT RISE COVER SEAM', rates: { 'W.D.P 006': 0.55, 'W.D.P 007': 0.55, 'W.D.P 005': 0.55 } },
+  { id: 'op-5', op_name: 'OVERLOCK BACK YOKE', rates: { 'W.D.P 006': 1.0, 'W.D.P 007': 1.0, 'W.D.P 005': 1.0 } },
+  { id: 'op-6', op_name: 'BACK YOKE TOP STITCH', rates: { 'W.D.P 006': 1.0, 'W.D.P 007': 1.0, 'W.D.P 005': 1.0 } },
+  { id: 'op-7', op_name: 'OVERLOCK BACK RISE', rates: { 'W.D.P 006': 0.8, 'W.D.P 007': 0.8, 'W.D.P 005': 0.8 } },
+  { id: 'op-8', op_name: 'SIZE LABEL ATTACH', rates: { 'W.D.P 006': 0.5, 'W.D.P 007': 0.5, 'W.D.P 005': 0.5 } },
+  { id: 'op-9', op_name: 'BACK RISE COVER SEAM', rates: { 'W.D.P 006': 0.55, 'W.D.P 007': 0.55, 'W.D.P 005': 0.55 } },
+  { id: 'op-10', op_name: 'SIDE JOINT', rates: { 'W.D.P 006': 2.5, 'W.D.P 007': 2.5, 'W.D.P 005': 2.5 } },
+  { id: 'op-11', op_name: 'OVERLOCK SIDE', rates: { 'W.D.P 006': 1.3, 'W.D.P 007': 1.3, 'W.D.P 005': 1.3 } },
+  { id: 'op-12', op_name: 'OVERLOCK SIDE SHORT', rates: { 'W.D.P 006': 0.8, 'W.D.P 007': 0.8, 'W.D.P 005': 0.8 } },
+  { id: 'op-13', op_name: 'SIDE COVER SEAM', rates: { 'W.D.P 006': 1.3, 'W.D.P 007': 1.3, 'W.D.P 005': 1.3 } },
+  { id: 'op-14', op_name: 'SIDE COVER SEAM SHORT', rates: { 'W.D.P 006': 0.8, 'W.D.P 007': 0.8, 'W.D.P 005': 0.8 } },
+  { id: 'op-15', op_name: 'ELASTIC CUTTING', rates: { 'W.D.P 006': 0.25, 'W.D.P 007': 0.25, 'W.D.P 005': 0.25 } },
+  { id: 'op-16', op_name: 'ELASTIC JOINT', rates: { 'W.D.P 006': 0.5, 'W.D.P 007': 0.5, 'W.D.P 005': 0.5 } },
+  { id: 'op-17', op_name: 'BUTTON HOLE MARKING', rates: { 'W.D.P 006': 0.2, 'W.D.P 007': 0.2, 'W.D.P 005': 0.2 } },
+  { id: 'op-18', op_name: 'BUTTON HOLE', rates: { 'W.D.P 006': 0.8, 'W.D.P 007': 0.8, 'W.D.P 005': 0.8 } },
+  { id: 'op-19', op_name: 'BELT JOINT', rates: { 'W.D.P 006': 0.6, 'W.D.P 007': 0.6, 'W.D.P 005': 0.6 } },
+  { id: 'op-20', op_name: 'RIB JOINT', rates: { 'W.D.P 006': 0.8, 'W.D.P 007': 0.8, 'W.D.P 005': 0.8 } },
+  { id: 'op-21', op_name: 'RIB TURN', rates: { 'W.D.P 006': 0.3, 'W.D.P 007': 0.3, 'W.D.P 005': 0.3 } },
+  { id: 'op-22', op_name: 'WAIST BAND MAKING', rates: { 'W.D.P 006': 1.5, 'W.D.P 007': 1.5, 'W.D.P 005': 1.5 } },
+  { id: 'op-23', op_name: 'BELT ATTACH', rates: { 'W.D.P 006': 2.5, 'W.D.P 007': 2.5, 'W.D.P 005': 2.5 } },
+  { id: 'op-24', op_name: 'OVERLOCK INSEAM', rates: { 'W.D.P 006': 1.2, 'W.D.P 007': 1.2, 'W.D.P 005': 1.2 } },
+  { id: 'op-25', op_name: 'OVERLOCK INSEAM SHORT', rates: { 'W.D.P 006': 0.8, 'W.D.P 007': 0.8, 'W.D.P 005': 0.8 } },
+  { id: 'op-26', op_name: 'OVERLOCK WAIST BAND', rates: { 'W.D.P 006': 1.0, 'W.D.P 007': 1.0, 'W.D.P 005': 1.0 } },
+  { id: 'op-27', op_name: 'RIB ATTACH', rates: { 'W.D.P 006': 1.3, 'W.D.P 007': 1.3, 'W.D.P 005': 1.3 } },
+  { id: 'op-28', op_name: 'WAIST BELT KANSAI', rates: { 'W.D.P 006': 1.25, 'W.D.P 007': 1.25, 'W.D.P 005': 1.25 } },
+  { id: 'op-29', op_name: 'WAIST BAND COVER SEAM TOP STITCH', rates: { 'W.D.P 006': 1.25, 'W.D.P 007': 1.25, 'W.D.P 005': 1.25 } },
+  { id: 'op-30', op_name: 'BOTTOM HEM', rates: { 'W.D.P 006': 1.5, 'W.D.P 007': 1.5, 'W.D.P 005': 1.5 } },
+  { id: 'op-31', op_name: 'PICS PALTI', rates: { 'W.D.P 006': 0.2, 'W.D.P 007': 0.2, 'W.D.P 005': 0.2 } },
+  { id: 'op-32', op_name: 'DORIE FIDING', rates: { 'W.D.P 006': 0.5, 'W.D.P 007': 0.5, 'W.D.P 005': 0.5 } },
+  { id: 'op-33', op_name: 'BARTEK (EXTRA)', rates: { 'W.D.P 006': 0.15, 'W.D.P 007': 0.15, 'W.D.P 005': 0.15 } },
+];
+
+interface CuttingRow {
+  id: string;
+  colour: string;
+  width: string;
+  roll_no: string;
+  sizes: Record<string, number>;
+  avg: string;
+}
+
+interface OperatorSplit {
+  id: string;
+  operator_name: string;
+  qty: number;
+  verified?: boolean;
+}
+
+interface ChallanRecord {
+  id: string;
+  challan_no: string;
+  date: string;
+  brand: string;
+  style_name: string;
+  style_code: string;
+  style_description: string;
+  fabric_no: string;
+  fabric_batch: string;
+  fabric_shrinkage: string;
+  balance_fabric_qty: string;
+  cutting_master: string;
+  line_incharge: string;
+  hod: string;
+  rows: CuttingRow[];
+  // Map of operation_id -> list of operator allocations
+  allocations: Record<string, OperatorSplit[]>;
+}
+
+interface OperatorPayment {
+  id: string;
+  date: string;
+  operator_name: string;
+  amount: number;
+  mode: string;
+  notes: string;
+}
+
+const SAMPLE_CHALLAN_1096: ChallanRecord = {
+  id: 'CH-1096',
+  challan_no: '1096',
+  date: '2026-11-21',
+  brand: 'Weekday',
+  style_name: 'W.D.M. P#006',
+  style_code: 'W.D.P 006',
+  style_description: 'Bottom Rib',
+  fabric_no: '4 way',
+  fabric_batch: 'Fabric Bath #006 + #007',
+  fabric_shrinkage: '',
+  balance_fabric_qty: '',
+  cutting_master: 'Surjan',
+  line_incharge: 'Rahman',
+  hod: 'Verified',
+  rows: [
+    { id: 'r1', colour: 'Black', width: '', roll_no: '', sizes: { '38': 22, '40': 22, '44': 22 }, avg: '' },
+    { id: 'r2', colour: 'M. Gray', width: '', roll_no: '', sizes: { '38': 20, '40': 20, '44': 20 }, avg: '' },
+    { id: 'r3', colour: 'L. Gray', width: '', roll_no: '', sizes: { '38': 22, '40': 22, '44': 22 }, avg: '' },
+    { id: 'r4', colour: 'N. Blue', width: '', roll_no: '', sizes: { '38': 20, '40': 20, '44': 20 }, avg: '' },
+    { id: 'r5', colour: 'D. Gray', width: '', roll_no: '', sizes: { '38': 20, '40': 20, '44': 20 }, avg: '' },
+    { id: 'r6', colour: 'Olive', width: '', roll_no: '', sizes: { '38': 18, '40': 18, '44': 18 }, avg: '' },
+  ],
+  allocations: {
+    'op-1': [
+      { id: 'a1', operator_name: 'Supriya', qty: 166, verified: true },
+      { id: 'a2', operator_name: 'Urmila', qty: 116, verified: true },
+      { id: 'a3', operator_name: 'Urmila (R)', qty: 84, verified: true },
+    ],
+    'op-2': [
+      { id: 'a4', operator_name: 'Laxmi', qty: 66, verified: true },
+      { id: 'a5', operator_name: 'Depali', qty: 94, verified: true },
+      { id: 'a6', operator_name: 'Urmila', qty: 96, verified: true },
+      { id: 'a7', operator_name: 'Khushboo', qty: 110, verified: true },
+    ],
+    'op-3': [
+      { id: 'a8', operator_name: 'Khushboo', qty: 192, verified: true },
+      { id: 'a9', operator_name: 'Vaishakhi', qty: 174, verified: true },
+    ],
+    'op-5': [{ id: 'a10', operator_name: 'Suman', qty: 366, verified: true }],
+    'op-7': [{ id: 'a11', operator_name: 'Suman', qty: 366, verified: true }],
+    'op-8': [{ id: 'a12', operator_name: 'Amrita', qty: 366, verified: true }],
+    'op-10': [
+      { id: 'a13', operator_name: 'Madhuri', qty: 102, verified: true },
+      { id: 'a14', operator_name: 'Khushboo', qty: 132, verified: true },
+      { id: 'a15', operator_name: 'Lalita', qty: 132, verified: true },
+    ],
+    'op-11': [{ id: 'a16', operator_name: 'Anjali', qty: 366, verified: true }],
+    'op-13': [{ id: 'a17', operator_name: 'Suman', qty: 366, verified: true }],
+    'op-15': [{ id: 'a18', operator_name: 'Poonam', qty: 366, verified: true }],
+    'op-16': [{ id: 'a19', operator_name: 'Poonam', qty: 366, verified: true }],
+    'op-17': [{ id: 'a20', operator_name: 'Supriya', qty: 366, verified: true }],
+    'op-18': [{ id: 'a21', operator_name: 'Supriya', qty: 366, verified: true }],
+    'op-19': [{ id: 'a22', operator_name: 'Amrita', qty: 366, verified: true }],
+    'op-20': [
+      { id: 'a23', operator_name: 'Laxmi', qty: 132, verified: true },
+      { id: 'a24', operator_name: 'Supriya', qty: 234, verified: true },
+    ],
+    'op-21': [{ id: 'a25', operator_name: 'Supriya', qty: 366, verified: true }],
+    'op-22': [{ id: 'a26', operator_name: 'Khushboo', qty: 366, verified: true }],
+    'op-23': [{ id: 'a27', operator_name: 'Nusrat', qty: 366, verified: true }],
+    'op-24': [{ id: 'a28', operator_name: 'Lalita', qty: 366, verified: true }],
+    'op-26': [{ id: 'a29', operator_name: 'Suman', qty: 366, verified: true }],
+    'op-27': [{ id: 'a30', operator_name: 'Suman', qty: 366, verified: true }],
+    'op-28': [{ id: 'a31', operator_name: 'Mamta', qty: 366, verified: true }],
+    'op-29': [{ id: 'a32', operator_name: 'Mamta', qty: 366, verified: true }],
+    'op-30': [{ id: 'a33', operator_name: 'Baby', qty: 366, verified: true }],
+    'op-31': [{ id: 'a34', operator_name: 'Rinki', qty: 366, verified: true }],
+    'op-32': [{ id: 'a35', operator_name: 'Namita', qty: 366, verified: true }],
+  },
+};
+
+const STORAGE_KEY = 'linestitch_vercel_demo_v1';
+
+const SAMPLE_PAYMENTS: OperatorPayment[] = [
+  { id: 'OPAY-101', date: '2026-11-22', operator_name: 'Suman', amount: 1500, mode: 'Cash', notes: 'Part payment Challan #1096' },
+  { id: 'OPAY-102', date: '2026-11-22', operator_name: 'Khushboo', amount: 1000, mode: 'UPI / NEFT', notes: 'Advance on #1096' },
+];
+
+const getRowTotal = (row: CuttingRow) =>
+  Object.values(row.sizes || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+
+const getChallanTotal = (ch: ChallanRecord) =>
+  (ch.rows || []).reduce((s, r) => s + getRowTotal(r), 0);
+
+export default function LineProductionDemoPage() {
+  const [activeTab, setActiveTab] = useState<'cutting' | 'operations' | 'rates' | 'payroll' | 'scanner'>('cutting');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [toast, setToast] = useState('');
+
+  const [challans, setChallans] = useState<ChallanRecord[]>([SAMPLE_CHALLAN_1096]);
+  const [operations, setOperations] = useState<OperationRate[]>(DEFAULT_OPERATIONS);
+  const [payments, setPayments] = useState<OperatorPayment[]>(SAMPLE_PAYMENTS);
+  const [selectedChallanId, setSelectedChallanId] = useState<string>('CH-1096');
+
+  // Create Cutting Sheet Modal
+  const [showCuttingModal, setShowCuttingModal] = useState(false);
+  const [newChNo, setNewChNo] = useState('');
+  const [newChDate, setNewChDate] = useState(new Date().toISOString().slice(0, 10));
+  const [newChBrand, setNewChBrand] = useState('');
+  const [newChStyleName, setNewChStyleName] = useState('');
+  const [newChStyleCode, setNewChStyleCode] = useState('W.D.P 006');
+  const [newChDesc, setNewChDesc] = useState('');
+  const [newChFabric, setNewChFabric] = useState('');
+  const [newChBatch, setNewChBatch] = useState('');
+  const [newChMaster, setNewChMaster] = useState('');
+  const [newChRows, setNewChRows] = useState<CuttingRow[]>([
+    { id: 'nr1', colour: '', width: '', roll_no: '', sizes: { '38': 0, '40': 0, '44': 0 }, avg: '' },
+  ]);
+
+  // Add Operator Split Modal
+  const [allocModalOp, setAllocModalOp] = useState<OperationRate | null>(null);
+  const [allocOpName, setAllocOpName] = useState('');
+  const [allocQty, setAllocQty] = useState('');
+
+  // Pay Operator Modal
+  const [payOperator, setPayOperator] = useState<{ name: string; earned: number; paid: number; due: number } | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMode, setPayMode] = useState('Cash');
+  const [payNotes, setPayNotes] = useState('');
+  const [printParchi, setPrintParchi] = useState<OperatorPayment | null>(null);
+
+  // Add Operation Modal
+  const [newOpName, setNewOpName] = useState('');
+  const [newOpRate, setNewOpRate] = useState('');
+
+  // AI Scanner
+  const [scanType, setScanType] = useState<'cutting' | 'operations'>('cutting');
+  const [scanImage, setScanImage] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [scanResult, setScanResult] = useState<any>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 3500);
+  };
+
+  // Load/Save local-only demo state
+  useEffect(() => {
+    try {
+      localStorage.removeItem('line_erp_demo_v1');
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed.challans)) setChallans(parsed.challans);
+        if (Array.isArray(parsed.operations)) setOperations(parsed.operations);
+        if (Array.isArray(parsed.payments)) setPayments(parsed.payments);
+        if (parsed.selectedChallanId) setSelectedChallanId(parsed.selectedChallanId);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ challans, operations, payments, selectedChallanId })
+      );
+    } catch {}
+  }, [challans, operations, payments, selectedChallanId]);
+
+  const activeChallan = useMemo(
+    () => challans.find((c) => c.id === selectedChallanId) || challans[0] || null,
+    [challans, selectedChallanId]
+  );
+
+  // Style total per piece
+  const styleTotalRate = useMemo(() => {
+    const code = activeChallan?.style_code || 'W.D.P 006';
+    return operations.reduce((s, op) => s + (Number(op.rates[code]) || 0), 0);
+  }, [operations, activeChallan]);
+
+  // Aggregate operator wages across all challans
+  const operatorLedger = useMemo(() => {
+    const map: Record<string, { name: string; totalPcs: number; opsCount: number; earned: number; paid: number }> = {};
+
+    challans.forEach((ch) => {
+      Object.entries(ch.allocations || {}).forEach(([opId, splits]) => {
+        const op = operations.find((o) => o.id === opId);
+        const rate = op ? Number(op.rates[ch.style_code]) || 0 : 0;
+        splits.forEach((sp) => {
+          const key = sp.operator_name.trim();
+          if (!key) return;
+          if (!map[key]) {
+            map[key] = { name: key, totalPcs: 0, opsCount: 0, earned: 0, paid: 0 };
+          }
+          map[key].totalPcs += Number(sp.qty) || 0;
+          map[key].opsCount += 1;
+          map[key].earned += (Number(sp.qty) || 0) * rate;
+        });
+      });
+    });
+
+    payments.forEach((p) => {
+      const key = p.operator_name.trim();
+      if (!map[key]) {
+        map[key] = { name: key, totalPcs: 0, opsCount: 0, earned: 0, paid: 0 };
+      }
+      map[key].paid += Number(p.amount) || 0;
+    });
+
+    return Object.values(map)
+      .map((o) => ({
+        ...o,
+        earned: Math.round(o.earned * 100) / 100,
+        paid: Math.round(o.paid * 100) / 100,
+        due: Math.round((o.earned - o.paid) * 100) / 100,
+      }))
+      .sort((a, b) => b.earned - a.earned);
+  }, [challans, operations, payments]);
+
+  const handleLoadSample = () => {
+    setChallans([SAMPLE_CHALLAN_1096]);
+    setOperations(DEFAULT_OPERATIONS);
+    setPayments(SAMPLE_PAYMENTS);
+    setSelectedChallanId('CH-1096');
+    showToast('Loaded Sample Challan #1096 (366 pcs, 33 Operations, ₹35.40/pc)');
+  };
+
+  const handleResetZero = () => {
+    setChallans([]);
+    setOperations([]);
+    setPayments([]);
+    setSelectedChallanId('');
+    showToast('Reset all data to zero');
+  };
+
+  const handleCreateChallan = (e: React.FormEvent) => {
+    e.preventDefault();
+    const id = `CH-${newChNo}-${Date.now().toString().slice(-3)}`;
+    const created: ChallanRecord = {
+      id,
+      challan_no: newChNo,
+      date: newChDate,
+      brand: newChBrand,
+      style_name: newChStyleName,
+      style_code: newChStyleCode,
+      style_description: newChDesc,
+      fabric_no: newChFabric,
+      fabric_batch: newChBatch,
+      fabric_shrinkage: '',
+      balance_fabric_qty: '',
+      cutting_master: newChMaster || 'Master',
+      line_incharge: '',
+      hod: '',
+      rows: newChRows,
+      allocations: {},
+    };
+    setChallans((prev) => [created, ...prev]);
+    setSelectedChallanId(id);
+    setShowCuttingModal(false);
+    showToast(`Cutting Challan #${newChNo} created (${getChallanTotal(created)} pcs)`);
+  };
+
+  const handleAddAllocation = () => {
+    if (!activeChallan || !allocModalOp || !allocOpName.trim()) return;
+    const qty = Number(allocQty) || 0;
+    const challanQty = getChallanTotal(activeChallan);
+    const existing = activeChallan.allocations[allocModalOp.id] || [];
+    const currentSum = existing.reduce((s, a) => s + a.qty, 0);
+    const remaining = Math.max(0, challanQty - currentSum);
+
+    if (qty <= 0) {
+      showToast('Enter a quantity greater than 0');
+      return;
+    }
+    if (qty > remaining) {
+      showToast(`Exceeds Challan Qty! Only ${remaining} pcs left for ${allocModalOp.op_name}`);
+      return;
+    }
+
+    const updated = challans.map((c) => {
+      if (c.id !== activeChallan.id) return c;
+      return {
+        ...c,
+        allocations: {
+          ...c.allocations,
+          [allocModalOp.id]: [
+            ...existing,
+            { id: `al-${Date.now()}`, operator_name: allocOpName.trim(), qty, verified: true },
+          ],
+        },
+      };
+    });
+    setChallans(updated);
+    setAllocModalOp(null);
+    setAllocOpName('');
+    setAllocQty('');
+    showToast(`Assigned ${qty} pcs of ${allocModalOp.op_name} to ${allocOpName.trim()}`);
+  };
+
+  const handleRemoveAllocation = (opId: string, splitId: string) => {
+    if (!activeChallan) return;
+    setChallans((prev) =>
+      prev.map((c) =>
+        c.id !== activeChallan.id
+          ? c
+          : {
+              ...c,
+              allocations: {
+                ...c.allocations,
+                [opId]: (c.allocations[opId] || []).filter((s) => s.id !== splitId),
+              },
+            }
+      )
+    );
+  };
+
+  const handleUploadScan = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setScanImage(reader.result as string);
+    reader.readAsDataURL(file);
+  };
+
+  const handleRunScan = async () => {
+    if (!scanImage) return;
+    setIsScanning(true);
+    setScanResult(null);
+    try {
+      const res = await fetch('/api/line-production/ocr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: scanImage, sheetType: scanType }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setScanResult(json.data);
+        showToast('AI Sheet Scan complete!');
+      } else {
+        showToast(json.error || 'AI scan failed');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Scan error');
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleImportScannedCutting = () => {
+    if (!scanResult || scanType !== 'cutting') return;
+    const chNo = String(scanResult.challan_no || Date.now().toString().slice(-4));
+    const id = `CH-${chNo}-${Date.now().toString().slice(-3)}`;
+    const rows: CuttingRow[] = (scanResult.rows || []).map((r: any, i: number) => ({
+      id: `sr-${i}`,
+      colour: r.colour || 'Assorted',
+      width: r.width || '',
+      roll_no: r.roll_no || '',
+      sizes: r.sizes || {},
+      avg: r.avg || '',
+    }));
+    const rec: ChallanRecord = {
+      id,
+      challan_no: chNo,
+      date: scanResult.date || new Date().toISOString().slice(0, 10),
+      brand: scanResult.brand || '',
+      style_name: scanResult.style_name || '',
+      style_code: 'W.D.P 006',
+      style_description: scanResult.style_description || '',
+      fabric_no: scanResult.fabric_no || '',
+      fabric_batch: scanResult.fabric_batch || '',
+      fabric_shrinkage: scanResult.fabric_shrinkage || '',
+      balance_fabric_qty: scanResult.balance_fabric_qty || '',
+      cutting_master: 'Scanned',
+      line_incharge: '',
+      hod: '',
+      rows,
+      allocations: {},
+    };
+    setChallans((prev) => [rec, ...prev]);
+    setSelectedChallanId(id);
+    setActiveTab('cutting');
+    showToast(`Imported Scanned Challan #${chNo} (${getChallanTotal(rec)} pcs)!`);
+  };
+
+  const NAV = [
+    { id: 'cutting', label: 'Cutting Format', icon: Scissors },
+    { id: 'operations', label: 'Operations & Splits', icon: ClipboardCheck },
+    { id: 'rates', label: 'Style Rate Master', icon: FileSpreadsheet },
+    { id: 'payroll', label: 'Operator Payroll', icon: Wallet },
+    { id: 'scanner', label: 'AI Sheet Scanner', icon: Sparkles },
+  ] as const;
+
+  return (
+    <div className="min-h-screen flex bg-[#F0F2F7] text-slate-900" style={{ fontFamily: 'Inter, system-ui, sans-serif' }}>
+      {toast && (
+        <div className="fixed top-4 right-4 z-[300] flex items-center gap-2 px-4 py-3 rounded-2xl shadow-xl text-xs font-bold text-white bg-emerald-600">
+          <CheckCircle2 className="w-4 h-4" />
+          {toast}
+        </div>
+      )}
+
+      {/* Mobile Backdrop */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-40 bg-black/50 md:hidden" onClick={() => setMobileMenuOpen(false)} />
+      )}
+
+      {/* Sidebar */}
+      <aside
+        className={`fixed left-0 top-0 h-full z-50 w-64 bg-[#0A0E1A] text-white flex flex-col transition-transform duration-300 md:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="px-4 py-5 border-b border-white/10 flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center">
+            <Layers className="w-5 h-5 text-white" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold leading-none">LineStitch ERP</div>
+            <div className="text-[11px] text-indigo-300 mt-1">Piece-Rate &amp; Cutting Demo</div>
+          </div>
+          <button onClick={() => setMobileMenuOpen(false)} className="md:hidden ml-auto text-slate-400">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+          <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+            Client Format Demo
+          </div>
+          {NAV.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                  active ? 'bg-indigo-500/20 text-indigo-200 border-l-2 border-indigo-400' : 'text-slate-400 hover:bg-white/5'
+                }`}
+              >
+                <Icon className="w-4 h-4 flex-shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-white/10 space-y-2">
+          <button
+            onClick={handleLoadSample}
+            className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white transition"
+          >
+            Load Sample #1096
+          </button>
+          <button
+            onClick={handleResetZero}
+            className="w-full py-2 px-3 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> Reset to Zero
+          </button>
+          <div className="text-[10px] text-center text-slate-500 pt-1">
+            Isolated Local Demo · JobWork Pro unaffected
+          </div>
+        </div>
+      </aside>
+
+      {/* Main */}
+      <main className="flex-1 md:ml-64 flex flex-col min-h-screen pb-20 md:pb-8">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden p-2 rounded-xl border border-slate-200 text-slate-700"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                  {NAV.find((n) => n.id === activeTab)?.label}
+                </h1>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  Local Demo
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                Cutting Format + Operation Piece-Rate + Operator Split Checksum
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            {challans.length > 0 && (
+              <select
+                value={activeChallan?.id || ''}
+                onChange={(e) => setSelectedChallanId(e.target.value)}
+                className="px-3 py-2 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50"
+              >
+                {challans.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Challan #{c.challan_no} ({getChallanTotal(c)} pcs · {c.brand})
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              onClick={() => setShowCuttingModal(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 shadow-sm"
+            >
+              <Plus className="w-3.5 h-3.5" /> New Cutting Sheet
+            </button>
+          </div>
+        </header>
+
+        {/* KPI Strip */}
+        <div className="px-3 sm:px-6 pt-4 grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl bg-white border border-slate-200 p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Cutting Challans</div>
+            <div className="text-xl font-black text-slate-900 mt-1">{challans.length}</div>
+            <div className="text-[11px] text-indigo-600 mt-0.5">
+              {activeChallan ? `Active: #${activeChallan.challan_no}` : 'Empty'}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-white border border-slate-200 p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Total Cut Qty</div>
+            <div className="text-xl font-black text-slate-900 mt-1">
+              {activeChallan ? getChallanTotal(activeChallan).toLocaleString('en-IN') : 0} pcs
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {activeChallan ? `${activeChallan.rows.length} colours` : '—'}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-white border border-slate-200 p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Stitching Cost / Pc</div>
+            <div className="text-xl font-black text-emerald-600 mt-1">₹{styleTotalRate.toFixed(2)}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">{operations.length} operations</div>
+          </div>
+          <div className="rounded-2xl bg-white border border-slate-200 p-4">
+            <div className="text-[11px] font-semibold text-slate-500">Operators Active</div>
+            <div className="text-xl font-black text-amber-600 mt-1">{operatorLedger.length}</div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              Due: ₹{operatorLedger.reduce((s, o) => s + Math.max(0, o.due), 0).toLocaleString('en-IN')}
+            </div>
+          </div>
+        </div>
+
+        {/* ── VIEW 1: CUTTING FORMAT (SHEET 1) ───────────────────────────── */}
+        {activeTab === 'cutting' && (
+          <div className="px-3 sm:px-6 pt-4 space-y-4">
+            {!activeChallan ? (
+              <div className="rounded-2xl bg-white border border-slate-200 p-12 text-center space-y-3">
+                <Scissors className="w-10 h-10 text-indigo-400 mx-auto" />
+                <div className="text-sm font-bold">No Cutting Challans Yet</div>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Start from zero by clicking &ldquo;New Cutting Sheet&rdquo;, scan a sheet in AI Scanner, or load Sample Challan #1096.
+                </p>
+                <div className="flex justify-center gap-2">
+                  <button onClick={handleLoadSample} className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600">
+                    Load Sample #1096
+                  </button>
+                  <button onClick={() => setShowCuttingModal(true)} className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-200">
+                    + New Cutting Sheet
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm">
+                {/* Header matching Shree Balajee Cutting Format */}
+                <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+                        Cutting Format · S. No. #{activeChallan.challan_no}
+                      </div>
+                      <h2 className="text-base sm:text-lg font-black text-slate-900">
+                        {activeChallan.brand} — {activeChallan.style_name} ({activeChallan.style_description})
+                      </h2>
+                    </div>
+                    <div className="text-right text-xs">
+                      <div className="font-bold text-slate-700">Date: {activeChallan.date}</div>
+                      {activeChallan.fabric_batch && (
+                        <div className="text-[11px] text-indigo-600 font-semibold">{activeChallan.fabric_batch}</div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 text-xs">
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase">Brand</span>
+                      <span className="font-bold text-slate-800">{activeChallan.brand || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase">Style / Rate Code</span>
+                      <span className="font-bold text-slate-800">{activeChallan.style_name} ({activeChallan.style_code})</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase">Fabric No.</span>
+                      <span className="font-bold text-slate-800">{activeChallan.fabric_no || '—'}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase">Total Cut Qty</span>
+                      <span className="font-black text-emerald-600 text-sm">{getChallanTotal(activeChallan)} pcs</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Size Ratio Table */}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-600">
+                        <th className="px-3 py-2.5 text-left font-bold">S.No</th>
+                        <th className="px-3 py-2.5 text-left font-bold">Colour / Fabric</th>
+                        <th className="px-3 py-2.5 text-left font-bold">Width</th>
+                        <th className="px-3 py-2.5 text-left font-bold">Roll No</th>
+                        {DEFAULT_ACTIVE_SIZES.map((sz) => (
+                          <th key={sz} className="px-3 py-2.5 text-center font-bold bg-indigo-50/70 text-indigo-700">
+                            Size {sz}
+                          </th>
+                        ))}
+                        <th className="px-3 py-2.5 text-right font-bold bg-emerald-50 text-emerald-700">Total Cut Qty</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {activeChallan.rows.map((r, idx) => (
+                        <tr key={r.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2.5 text-slate-400 font-mono">{idx + 1}</td>
+                          <td className="px-3 py-2.5 font-bold text-slate-900">{r.colour}</td>
+                          <td className="px-3 py-2.5 text-slate-500">{r.width || '—'}</td>
+                          <td className="px-3 py-2.5 text-slate-500">{r.roll_no || '—'}</td>
+                          {DEFAULT_ACTIVE_SIZES.map((sz) => (
+                            <td key={sz} className="px-3 py-2.5 text-center font-semibold text-slate-700">
+                              {r.sizes[sz] || '—'}
+                            </td>
+                          ))}
+                          <td className="px-3 py-2.5 text-right font-black text-emerald-700">{getRowTotal(r)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-slate-900 text-white font-bold">
+                        <td colSpan={4} className="px-3 py-2.5 text-right uppercase text-[11px] tracking-wider">
+                          Grand Total
+                        </td>
+                        {DEFAULT_ACTIVE_SIZES.map((sz) => (
+                          <td key={sz} className="px-3 py-2.5 text-center">
+                            {activeChallan.rows.reduce((s, r) => s + (Number(r.sizes[sz]) || 0), 0)}
+                          </td>
+                        ))}
+                        <td className="px-3 py-2.5 text-right text-emerald-400 text-sm font-black">
+                          {getChallanTotal(activeChallan)} pcs
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* Signatures Footer */}
+                <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-between gap-3 text-[11px] text-slate-500">
+                  <span>Cutting Master: <b className="text-slate-800">{activeChallan.cutting_master || '—'}</b></span>
+                  <span>Line Incharge: <b className="text-slate-800">{activeChallan.line_incharge || '—'}</b></span>
+                  <span>HOD: <b className="text-slate-800">{activeChallan.hod || '—'}</b></span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── VIEW 2: OPERATIONS & OPERATOR SPLITS (SHEET 2) ─────────────── */}
+        {activeTab === 'operations' && (
+          <div className="px-3 sm:px-6 pt-4 space-y-4">
+            {!activeChallan ? (
+              <div className="rounded-2xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-500">
+                Select or create a Cutting Challan first.
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-sm">
+                <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">
+                      Challan #{activeChallan.challan_no} — Operation Splits ({getChallanTotal(activeChallan)} pcs Target)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Every operation&apos;s operator splits are checksum-verified against {getChallanTotal(activeChallan)} pcs
+                    </div>
+                  </div>
+                  <div className="text-xs font-bold text-indigo-600">
+                    Style {activeChallan.style_code} · Total Rate: ₹{styleTotalRate.toFixed(2)}/pc
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-500 uppercase text-[10px]">
+                        <th className="px-3 py-2.5 text-left">Operation</th>
+                        <th className="px-3 py-2.5 text-right">Rate</th>
+                        <th className="px-3 py-2.5 text-left">Operator Splits (Qty)</th>
+                        <th className="px-3 py-2.5 text-center">Checksum</th>
+                        <th className="px-3 py-2.5 text-right">Assign</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {operations.map((op) => {
+                        const splits = activeChallan.allocations[op.id] || [];
+                        const target = getChallanTotal(activeChallan);
+                        const sum = splits.reduce((s, a) => s + a.qty, 0);
+                        const rate = Number(op.rates[activeChallan.style_code]) || 0;
+                        const matched = sum === target && target > 0;
+                        const over = sum > target;
+
+                        return (
+                          <tr key={op.id} className="hover:bg-slate-50">
+                            <td className="px-3 py-2.5 font-bold text-slate-900">{op.op_name}</td>
+                            <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-700">₹{rate.toFixed(2)}</td>
+                            <td className="px-3 py-2.5">
+                              {splits.length === 0 ? (
+                                <span className="text-slate-400 italic">Unassigned</span>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {splits.map((sp) => (
+                                    <span
+                                      key={sp.id}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 font-semibold"
+                                    >
+                                      {sp.operator_name}: <b>{sp.qty}</b>
+                                      <button
+                                        onClick={() => handleRemoveAllocation(op.id, sp.id)}
+                                        className="text-rose-500 hover:text-rose-700 ml-0.5"
+                                        title="Remove"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  matched
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : over
+                                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                      : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                }`}
+                              >
+                                {sum} / {target} {matched ? '✓' : over ? 'OVER!' : 'Pending'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right">
+                              <button
+                                onClick={() => {
+                                  setAllocModalOp(op);
+                                  setAllocOpName('');
+                                  setAllocQty(String(Math.max(0, target - sum)));
+                                }}
+                                disabled={sum >= target}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white bg-indigo-600 disabled:opacity-40"
+                              >
+                                + Assign
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ── VIEW 3: STYLE OPERATION RATE MASTER ────────────────────────── */}
+        {activeTab === 'rates' && (
+          <div className="px-3 sm:px-6 pt-4 space-y-4">
+            <div className="rounded-2xl bg-white border border-slate-200 p-4 flex flex-wrap items-end gap-3">
+              <div className="flex-1 min-w-44">
+                <label className="text-[11px] font-bold text-slate-600 block mb-1">New Operation Name</label>
+                <input
+                  value={newOpName}
+                  onChange={(e) => setNewOpName(e.target.value)}
+                  placeholder="e.g. POCKET BARTACK"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                />
+              </div>
+              <div className="w-32">
+                <label className="text-[11px] font-bold text-slate-600 block mb-1">Rate (₹/pc)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={newOpRate}
+                  onChange={(e) => setNewOpRate(e.target.value)}
+                  placeholder="0.50"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200"
+                />
+              </div>
+              <button
+                onClick={() => {
+                  if (!newOpName.trim()) return;
+                  const r = Number(newOpRate) || 0;
+                  setOperations((prev) => [
+                    ...prev,
+                    {
+                      id: `op-${Date.now()}`,
+                      op_name: newOpName.trim().toUpperCase(),
+                      rates: { 'W.D.P 006': r, 'W.D.P 007': r, 'W.D.P 005': r },
+                    },
+                  ]);
+                  setNewOpName('');
+                  setNewOpRate('');
+                  showToast('Added operation to Rate Master');
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600"
+              >
+                + Add Operation
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-600">
+                      <th className="px-4 py-3 text-left font-bold">#</th>
+                      <th className="px-4 py-3 text-left font-bold">Operation</th>
+                      {DEFAULT_STYLES.map((st) => (
+                        <th key={st} className="px-4 py-3 text-right font-bold">{st} (₹)</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {operations.map((op, i) => (
+                      <tr key={op.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-2 text-slate-400 font-mono">{i + 1}</td>
+                        <td className="px-4 py-2 font-bold text-slate-900">{op.op_name}</td>
+                        {DEFAULT_STYLES.map((st) => (
+                          <td key={st} className="px-4 py-2 text-right font-mono font-semibold text-emerald-700">
+                            ₹{(op.rates[st] || 0).toFixed(2)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-900 text-white font-bold">
+                      <td colSpan={2} className="px-4 py-3 text-right">TOTAL STITCHING COST PER PIECE</td>
+                      {DEFAULT_STYLES.map((st) => (
+                        <td key={st} className="px-4 py-3 text-right text-emerald-400 font-black">
+                          ₹{operations.reduce((s, o) => s + (o.rates[st] || 0), 0).toFixed(2)}
+                        </td>
+                      ))}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── VIEW 4: OPERATOR PAYROLL & PARCHI ──────────────────────────── */}
+        {activeTab === 'payroll' && (
+          <div className="px-3 sm:px-6 pt-4 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {operatorLedger.map((op) => (
+                <div key={op.name} className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-bold text-sm text-slate-900">{op.name}</div>
+                      <div className="text-[11px] text-slate-500">{op.totalPcs} pcs · {op.opsCount} operations</div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700">
+                      Operator
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl py-2 bg-slate-50">
+                      <div className="text-xs font-black text-indigo-600">₹{op.earned.toLocaleString('en-IN')}</div>
+                      <div className="text-[10px] text-slate-400">Earned</div>
+                    </div>
+                    <div className="rounded-xl py-2 bg-slate-50">
+                      <div className="text-xs font-black text-emerald-600">₹{op.paid.toLocaleString('en-IN')}</div>
+                      <div className="text-[10px] text-slate-400">Paid</div>
+                    </div>
+                    <div className="rounded-xl py-2 bg-slate-50">
+                      <div className="text-xs font-black text-amber-600">₹{op.due.toLocaleString('en-IN')}</div>
+                      <div className="text-[10px] text-slate-400">Due</div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setPayOperator(op);
+                      setPayAmount(op.due > 0 ? String(op.due) : '');
+                      setPayNotes('Line piece-rate payment');
+                    }}
+                    className="w-full py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600"
+                  >
+                    Pay &amp; Print Parchi
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ── VIEW 5: AI SHEET SCANNER ───────────────────────────────────── */}
+        {activeTab === 'scanner' && (
+          <div className="px-3 sm:px-6 pt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-bold text-slate-900">Upload Client Sheet Photo</div>
+                <select
+                  value={scanType}
+                  onChange={(e) => setScanType(e.target.value as any)}
+                  className="px-3 py-1.5 text-xs font-bold rounded-xl border border-slate-200 bg-slate-50"
+                >
+                  <option value="cutting">Sheet 1: Cutting Format</option>
+                  <option value="operations">Sheet 2: Operation &amp; Operator Splits</option>
+                </select>
+              </div>
+
+              <input type="file" ref={fileRef} onChange={handleUploadScan} accept="image/*" className="hidden" />
+              <div
+                onClick={() => fileRef.current?.click()}
+                className="border-2 border-dashed border-slate-300 rounded-2xl p-6 text-center cursor-pointer hover:border-indigo-400 bg-slate-50"
+              >
+                {scanImage ? (
+                  <img src={scanImage} alt="Sheet preview" className="max-h-72 mx-auto rounded-xl object-contain" />
+                ) : (
+                  <div className="space-y-2">
+                    <Upload className="w-8 h-8 text-indigo-500 mx-auto" />
+                    <div className="text-xs font-bold text-slate-700">Click to upload Cutting or Operation Sheet photo</div>
+                    <div className="text-[11px] text-slate-400">Supports rotated photos &amp; handwritten splits</div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={handleRunScan}
+                disabled={!scanImage || isScanning}
+                className="w-full py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-indigo-600 to-violet-600 disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                <Sparkles className="w-4 h-4" />
+                {isScanning ? 'Gemini AI Reading Sheet…' : 'Scan Sheet with Gemini AI'}
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-sm font-bold text-slate-900">Extracted Data &amp; Checksum</div>
+                {scanResult && scanType === 'cutting' && (
+                  <button
+                    onClick={handleImportScannedCutting}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600"
+                  >
+                    + Import into Challans
+                  </button>
+                )}
+              </div>
+
+              {!scanResult ? (
+                <div className="text-xs text-slate-400 py-12 text-center">
+                  Upload a sheet and click &ldquo;Scan Sheet with Gemini AI&rdquo; to inspect extracted rows and math checksums.
+                </div>
+              ) : scanType === 'cutting' ? (
+                <div className="space-y-2 text-xs">
+                  <div className="p-3 rounded-xl bg-indigo-50 text-indigo-900 font-semibold">
+                    Challan #{scanResult.challan_no} · {scanResult.brand} · {scanResult.style_name} · Total: {scanResult.grand_total} pcs
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border rounded-xl">
+                    {(scanResult.rows || []).map((r: any, i: number) => (
+                      <div key={i} className="px-3 py-2 flex justify-between">
+                        <span className="font-bold">{r.colour}</span>
+                        <span className="text-slate-500">{JSON.stringify(r.sizes)}</span>
+                        <span className="font-black text-emerald-700">{r.total_cut_qty} pcs</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  <div className="p-3 rounded-xl bg-indigo-50 text-indigo-900 font-semibold">
+                    Challan #{scanResult.challan_no} · Target Qty: {scanResult.qty} pcs · {(scanResult.operations || []).length} ops detected
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 border rounded-xl">
+                    {(scanResult.operations || []).map((op: any, i: number) => {
+                      const sum = (op.allocations || []).reduce((s: number, a: any) => s + (Number(a.qty) || 0), 0);
+                      const ok = sum === Number(scanResult.qty);
+                      return (
+                        <div key={i} className="px-3 py-2 flex items-center justify-between gap-2">
+                          <span className="font-bold truncate">{op.op_name}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${ok ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                            {sum}/{scanResult.qty} {ok ? '✓' : 'Check'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex justify-around py-1.5 px-2">
+        {NAV.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center px-2 py-1 rounded-xl text-[10px] font-semibold ${
+                active ? 'text-indigo-600 bg-indigo-50' : 'text-slate-500'
+              }`}
+            >
+              <Icon className="w-4 h-4 mb-0.5" />
+              <span>{item.label.split(' ')[0]}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* New Cutting Sheet Modal */}
+      {showCuttingModal && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-2xl max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 bg-[#0A0E1A] text-white flex items-center justify-between">
+              <div className="text-sm font-bold">New Cutting Format Sheet</div>
+              <button onClick={() => setShowCuttingModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <form onSubmit={handleCreateChallan} className="p-4 sm:p-5 space-y-4 overflow-y-auto text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">S. No / Challan</label>
+                  <input required value={newChNo} onChange={(e) => setNewChNo(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Date</label>
+                  <input type="date" value={newChDate} onChange={(e) => setNewChDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Brand</label>
+                  <input value={newChBrand} onChange={(e) => setNewChBrand(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Fabric No.</label>
+                  <input value={newChFabric} onChange={(e) => setNewChFabric(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Style Name</label>
+                  <input value={newChStyleName} onChange={(e) => setNewChStyleName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Rate Code</label>
+                  <select value={newChStyleCode} onChange={(e) => setNewChStyleCode(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200">
+                    {DEFAULT_STYLES.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Style Description</label>
+                  <input value={newChDesc} onChange={(e) => setNewChDesc(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">Colour &amp; Size Ratio Rows</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNewChRows((prev) => [
+                        ...prev,
+                        { id: `nr-${Date.now()}`, colour: '', width: '', roll_no: '', sizes: { '38': 0, '40': 0, '44': 0 }, avg: '' },
+                      ])
+                    }
+                    className="text-indigo-600 font-bold"
+                  >
+                    + Add Colour Row
+                  </button>
+                </div>
+                {newChRows.map((r, idx) => (
+                  <div key={r.id} className="grid grid-cols-6 gap-2 items-center bg-slate-50 p-2 rounded-xl">
+                    <input
+                      placeholder="Colour"
+                      value={r.colour}
+                      onChange={(e) =>
+                        setNewChRows((prev) => prev.map((x, i) => (i === idx ? { ...x, colour: e.target.value } : x)))
+                      }
+                      className="col-span-2 px-2 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold"
+                    />
+                    {['38', '40', '44'].map((sz) => (
+                      <input
+                        key={sz}
+                        type="number"
+                        placeholder={sz}
+                        value={r.sizes[sz] ?? ''}
+                        onChange={(e) =>
+                          setNewChRows((prev) =>
+                            prev.map((x, i) =>
+                              i === idx ? { ...x, sizes: { ...x.sizes, [sz]: Number(e.target.value) || 0 } } : x
+                            )
+                          )
+                        }
+                        className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-center"
+                      />
+                    ))}
+                    <div className="text-right font-black text-emerald-700">{getRowTotal(r)}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button type="button" onClick={() => setShowCuttingModal(false)} className="flex-1 py-2.5 rounded-xl border border-slate-200 font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="flex-1 py-2.5 rounded-xl text-white font-bold bg-indigo-600">
+                  Save Cutting Sheet ({newChRows.reduce((s, r) => s + getRowTotal(r), 0)} pcs)
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Assign Operator Split Modal */}
+      {allocModalOp && activeChallan && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 bg-[#0A0E1A] text-white flex items-center justify-between">
+              <div className="text-sm font-bold truncate">Assign: {allocModalOp.op_name}</div>
+              <button onClick={() => setAllocModalOp(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Operator Name</label>
+                <input
+                  value={allocOpName}
+                  onChange={(e) => setAllocOpName(e.target.value)}
+                  placeholder="e.g. Supriya / Urmila / Khushboo"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Pieces Completed</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={allocQty}
+                  onChange={(e) => setAllocQty(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
+                />
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button onClick={() => setAllocModalOp(null)} className="flex-1 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
+                <button onClick={handleAddAllocation} className="flex-1 py-2 rounded-xl text-white font-bold bg-indigo-600">Assign Pcs</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pay Operator Modal */}
+      {payOperator && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 bg-[#0A0E1A] text-white flex items-center justify-between">
+              <div className="text-sm font-bold">Pay Operator — {payOperator.name}</div>
+              <button onClick={() => setPayOperator(null)}><X className="w-4 h-4 text-slate-400" /></button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-indigo-50 text-indigo-800 font-semibold">
+                Earned: ₹{payOperator.earned} · Due: ₹{payOperator.due}
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Amount (₹)</label>
+                <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Mode</label>
+                <select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200">
+                  <option>Cash</option>
+                  <option>UPI / NEFT</option>
+                </select>
+              </div>
+              <div className="flex gap-2 pt-2">
+                <button onClick={() => setPayOperator(null)} className="flex-1 py-2 rounded-xl border border-slate-200 font-semibold">Cancel</button>
+                <button
+                  onClick={() => {
+                    const amt = Number(payAmount) || 0;
+                    if (amt <= 0) return;
+                    const p: OperatorPayment = {
+                      id: `OPAY-${Date.now().toString().slice(-4)}`,
+                      date: new Date().toISOString().slice(0, 10),
+                      operator_name: payOperator.name,
+                      amount: amt,
+                      mode: payMode,
+                      notes: payNotes,
+                    };
+                    setPayments((prev) => [p, ...prev]);
+                    setPayOperator(null);
+                    setPrintParchi(p);
+                    showToast(`Paid ₹${amt} to ${payOperator.name}`);
+                  }}
+                  className="flex-1 py-2 rounded-xl text-white font-bold bg-emerald-600"
+                >
+                  Save &amp; Print Parchi
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Print Parchi Modal */}
+      {printParchi && (
+        <div className="fixed inset-0 z-[220] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-2xl">
+            <div className="px-5 py-3 bg-[#0A0E1A] text-white flex items-center justify-between print:hidden">
+              <span className="text-sm font-bold">Operator Payment Parchi</span>
+              <div className="flex gap-2">
+                <button onClick={() => window.print()} className="px-3 py-1 rounded-lg bg-emerald-500 text-xs font-bold flex items-center gap-1">
+                  <Printer className="w-3.5 h-3.5" /> Print
+                </button>
+                <button onClick={() => setPrintParchi(null)}><X className="w-4 h-4 text-slate-400" /></button>
+              </div>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div className="text-center border-b pb-3">
+                <div className="font-black text-base">OPERATOR WAGE PARCHI</div>
+                <div className="text-slate-500">{printParchi.id} · {printParchi.date}</div>
+              </div>
+              <div className="flex justify-between"><span>Operator:</span><b>{printParchi.operator_name}</b></div>
+              <div className="flex justify-between"><span>Mode:</span><b>{printParchi.mode}</b></div>
+              <div className="flex justify-between text-base border-t pt-2">
+                <span className="font-bold">Amount Paid:</span>
+                <span className="font-black text-emerald-600">₹{printParchi.amount.toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

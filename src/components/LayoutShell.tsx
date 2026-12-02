@@ -9,7 +9,11 @@ import AuthModal from '@/components/AuthModal';
 
 export default function LayoutShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isErpWorkspace = pathname?.startsWith('/production') || pathname?.startsWith('/dispatch');
+  const isErpWorkspace =
+    pathname === '/' ||
+    pathname?.startsWith('/line-production') ||
+    pathname?.startsWith('/production') ||
+    pathname?.startsWith('/dispatch');
 
   return (
     <>

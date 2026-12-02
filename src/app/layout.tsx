@@ -5,9 +5,9 @@ import { AuthProvider } from '@/context/AuthContext';
 import LayoutShell from '@/components/LayoutShell';
 
 export const metadata: Metadata = {
-  title: 'JobWork Pro | Garment Job-Work & Contractor ERP',
+  title: 'LineStitch ERP | Garment Manufacturing & Piece-Rate System',
   description:
-    'Garment Job-Work & Contractor Management ERP — Track pieces given vs received, contractor payments, daily day book, payment parchi printing, and product catalog.',
+    'Garment Manufacturing ERP — Cutting Format Challans, Operation-Wise Piece Rates, Operator Split Checksums, Payroll & AI Sheet Scanner.',
 };
 
 export default function RootLayout({
