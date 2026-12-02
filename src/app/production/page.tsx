@@ -193,6 +193,149 @@ export default function ProductionPage() {
     showToast(`Exported full ERP backup (${today})`);
   };
 
+  const handleExportFullPdf = async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const { jsPDF } = await import('jspdf');
+    const autoTable = (await import('jspdf-autotable')).default;
+
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+
+    // Title Banner
+    doc.setFillColor(10, 14, 26);
+    doc.rect(0, 0, pageW, 56, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.text('JobWork Pro ERP — Full Dashboard Report', 28, 28);
+    doc.setFontSize(9);
+    doc.setTextColor(165, 180, 252);
+    doc.text(`Generated: ${new Date().toLocaleString('en-IN')} | Lots: ${lots.length} | Contractors: ${contractors.length} | Fabrics: ${fabrics.length}`, 28, 44);
+
+    let y = 74;
+
+    const addSection = (title: string, head: string[][], body: (string | number)[][]) => {
+      if (y > doc.internal.pageSize.getHeight() - 80) {
+        doc.addPage();
+        y = 32;
+      }
+      doc.setFontSize(11);
+      doc.setTextColor(15, 23, 42);
+      doc.text(title, 28, y);
+      autoTable(doc, {
+        startY: y + 6,
+        head,
+        body: body.length > 0 ? body : [['No records']],
+        theme: 'grid',
+        styles: { fontSize: 8, cellPadding: 4 },
+        headStyles: { fillColor: [79, 70, 229], textColor: 255, fontStyle: 'bold' },
+        margin: { left: 28, right: 28 },
+      });
+      y = ((doc as any).lastAutoTable?.finalY || y + 30) + 20;
+    };
+
+    // 1. Overview KPIs
+    addSection(
+      '1. Overview Summary',
+      [['Total Lots', 'Given Pcs', 'Received Pcs', 'Pending Pcs', 'Payable Earned', 'Total Paid', 'Balance Due', 'Contractors']],
+      [[
+        lots.length,
+        totalGivenPcs.toLocaleString('en-IN'),
+        totalReceivedPcs.toLocaleString('en-IN'),
+        totalPendingPcs.toLocaleString('en-IN'),
+        `Rs. ${totalWagesEarned.toLocaleString('en-IN')}`,
+        `Rs. ${totalWagesPaid.toLocaleString('en-IN')}`,
+        `Rs. ${totalWagesPending.toLocaleString('en-IN')}`,
+        contractors.length,
+      ]]
+    );
+
+    // 2. Contractors
+    addSection(
+      '2. Contractors & Balances',
+      [['Contractor', 'Details', 'Phone', 'Lots', 'Given', 'Recd', 'Pending', 'Earned', 'Paid', 'Due / Adv']],
+      contractors.map((c) => [
+        c.name,
+        c.hindi_name || '',
+        c.phone || '-',
+        c.lots_count,
+        c.total_given,
+        c.total_received,
+        c.total_pending_pcs,
+        `Rs. ${c.gross_earned.toLocaleString('en-IN')}`,
+        `Rs. ${c.total_paid.toLocaleString('en-IN')}`,
+        c.pending_balance < 0 ? `Adv Rs. ${Math.abs(c.pending_balance).toLocaleString('en-IN')}` : `Rs. ${c.pending_balance.toLocaleString('en-IN')}`,
+      ])
+    );
+
+    // 3. Job-Work Lots
+    addSection(
+      '3. Job-Work Lots',
+      [['Lot #', 'Date', 'Code', 'Contractor', 'Given', 'Recd', 'Rej', 'Short', 'Pending', 'Rate', 'Payable', 'Stage']],
+      lots.map((l) => [
+        `#${l.lot_no}`,
+        l.date,
+        l.code,
+        l.worker_name,
+        getGiven(l),
+        getReceived(l),
+        getRejection(l),
+        getShortage(l),
+        getPending(l),
+        `Rs. ${l.stitching_rate}`,
+        `Rs. ${l.wage_earned.toLocaleString('en-IN')}`,
+        STATUS_CONFIG[l.status || 'verified']?.label || l.status || '',
+      ])
+    );
+
+    // 4. Fabric Stock
+    addSection(
+      '4. Fabric Stock',
+      [['Date', 'Fabric Name', 'Supplier', 'Purchased (mtr)', 'Consumed (mtr)', 'Remaining (mtr)', 'Rate/Mtr', 'Total Cost']],
+      fabrics.map((f) => [
+        f.date,
+        f.fabric_name,
+        f.supplier || '-',
+        f.purchased_mtr,
+        f.consumed_mtr,
+        f.remaining_mtr,
+        `Rs. ${f.rate_per_mtr}`,
+        `Rs. ${(Number(f.total_cost) || 0).toLocaleString('en-IN')}`,
+      ])
+    );
+
+    // 5. Payments
+    addSection(
+      '5. Contractor Payment History',
+      [['Parchi #', 'Date', 'Contractor', 'Mode', 'Notes', 'Amount']],
+      payments.map((p) => [
+        p.id,
+        p.date,
+        p.worker_name,
+        p.mode,
+        p.notes || '-',
+        `Rs. ${Number(p.amount).toLocaleString('en-IN')}`,
+      ])
+    );
+
+    // 6. Product Master
+    addSection(
+      '6. Product Master',
+      [['Code', 'Product Name', 'Category', 'Fabric/GSM', 'Sizes', 'Job-Work Rate', 'Wholesale Rate']],
+      customProducts.map((p) => [
+        p.code,
+        p.name,
+        p.category,
+        p.gsm,
+        p.sizes,
+        `Rs. ${p.job_work_rate}`,
+        `Rs. ${p.wholesale_rate}`,
+      ])
+    );
+
+    doc.save(`jobwork-pro-report-${today}.pdf`);
+    showToast(`Exported PDF report (${today})`);
+  };
+
   // Data
   const [lots, setLots] = useState<LotRow[]>([]);
   const [contractors, setContractors] = useState<ContractorStat[]>([]);
@@ -1146,6 +1289,15 @@ export default function ProductionPage() {
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Receive</span>
+              </button>
+              <button
+                onClick={handleExportFullPdf}
+                className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                style={{ background: 'linear-gradient(135deg,#e11d48,#be123c)' }}
+                title="Export Full Dashboard Report (PDF)"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export PDF</span>
               </button>
               <button
                 onClick={handleExportAllBackup}
