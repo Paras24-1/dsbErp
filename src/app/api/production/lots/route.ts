@@ -48,11 +48,12 @@ export async function POST(req: Request) {
           .filter((l: any) => l.fabric_id === fab.id)
           .reduce((s: number, l: any) => s + (Number(l.fabric_consumed_mtr) || 0), 0);
         const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - alreadyConsumed);
+        const unit = fab.unit || 'mtr';
         if (Number(single.fabric_consumed_mtr) > remaining) {
           return NextResponse.json(
             {
               success: false,
-              error: `Lack of fabric stock! Only ${remaining} mtr of "${fab.fabric_name}" left in stock.`,
+              error: `Lack of fabric stock! Only ${remaining} ${unit} of "${fab.fabric_name}" left in stock.`,
             },
             { status: 400 }
           );
