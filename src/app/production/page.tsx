@@ -10,7 +10,7 @@ import {
   LayoutGrid, List, BarChart3, Sparkles, Check, X, Bot, Package,
   Store, Menu, IndianRupee, Hash, Gauge, Truck, BookOpen, Wallet,
   ArrowRight, Plus, Users, Calendar, Printer, Shirt, Trash2, Edit3,
-  ShieldCheck, Eye, EyeOff
+  ShieldCheck, Eye, EyeOff, Download
 } from 'lucide-react';
 
 interface LotRow {
@@ -150,6 +150,44 @@ export default function ProductionPage() {
     setActionAuthPin('');
     setActionAuthError('');
     setActionAuthModal({ title, onSuccess });
+  };
+
+  // Export Helpers (CSV & Full Backup JSON)
+  const downloadCsv = (filename: string, headers: string[], rows: (string | number | boolean | null | undefined)[][]) => {
+    const esc = (v: any) => {
+      const s = String(v ?? '');
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported ${filename}`);
+  };
+
+  const handleExportAllBackup = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const payload = {
+      exported_at: new Date().toISOString(),
+      lots,
+      contractors,
+      payments,
+      fabrics,
+      products: customProducts,
+      users: erpUsers.map(({ pin, ...rest }) => rest),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `jobwork-pro-full-backup-${today}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Exported full ERP backup (${today})`);
   };
 
   // Data
@@ -1054,6 +1092,15 @@ export default function ProductionPage() {
                 <span>Receive</span>
               </button>
               <button
+                onClick={handleExportAllBackup}
+                className="flex items-center gap-1 text-xs font-semibold px-2.5 sm:px-3 py-2 rounded-xl border transition hover:bg-slate-50"
+                style={{ borderColor: '#e5e7eb', color: '#475569' }}
+                title="Export Full ERP Backup (JSON)"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Backup</span>
+              </button>
+              <button
                 onClick={fetchData}
                 className="flex items-center gap-1 text-xs font-medium p-2 sm:px-3 sm:py-2 rounded-xl border transition hover:bg-slate-50"
                 style={{ borderColor: '#e5e7eb', color: '#6b7280' }}
@@ -1350,6 +1397,33 @@ export default function ProductionPage() {
                   <option value="status">Group by Stage</option>
                   <option value="factory">Group by Unit</option>
                 </select>
+                <button
+                  onClick={() =>
+                    downloadCsv(
+                      `jobwork-lots-${new Date().toISOString().slice(0, 10)}.csv`,
+                      ['Lot #', 'Date', 'Design Code', 'Contractor', 'Unit', 'Given Pcs', 'Received Pcs', 'Pending Pcs', 'Rate (₹)', 'Payable (₹)', 'Stage', 'Fabric', 'Meters Used'],
+                      filteredLots.map((l) => [
+                        l.lot_no,
+                        l.date,
+                        l.code,
+                        l.worker_name,
+                        l.factory || 'UNIT-A',
+                        getGiven(l),
+                        getReceived(l),
+                        getPending(l),
+                        l.stitching_rate,
+                        l.wage_earned,
+                        STATUS_CONFIG[l.status || 'verified']?.label || l.status || '',
+                        l.fabric_name || '',
+                        l.fabric_consumed_mtr || 0,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                  style={{ borderColor: '#e5e7eb' }}
+                >
+                  <Download className="w-3.5 h-3.5" /> Export CSV
+                </button>
               </div>
 
               {Object.entries(groupedLots).map(([groupName, groupLots]) => (
@@ -1622,15 +1696,41 @@ export default function ProductionPage() {
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'wages' && (
             <div className="px-6 pb-8 pt-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-semibold text-slate-500">Manage job-work contractor units, pending pieces & settlements</div>
-                <button
-                  onClick={() => setShowAddContractorModal(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
-                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Contractor
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-slate-500">Manage job-work contractor units, pending pieces &amp; settlements</div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() =>
+                      downloadCsv(
+                        `jobwork-contractors-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ['Name', 'Details', 'Phone', 'Lots', 'Given Pcs', 'Received Pcs', 'Pending Pcs', 'Earned (₹)', 'Paid (₹)', 'Balance Due (₹)'],
+                        contractors.map((c) => [
+                          c.name,
+                          c.hindi_name,
+                          c.phone || '',
+                          c.lots_count,
+                          c.total_given,
+                          c.total_received,
+                          c.total_pending_pcs,
+                          c.gross_earned,
+                          c.total_paid,
+                          c.pending_balance,
+                        ])
+                      )
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
+                  <button
+                    onClick={() => setShowAddContractorModal(true)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Contractor
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
                 {[
@@ -1814,12 +1914,29 @@ export default function ProductionPage() {
                       <div className="text-sm font-bold text-slate-900">Contractor Payment History</div>
                       <div className="text-xs text-slate-400">Click &ldquo;Print Parchi&rdquo; on any entry to print a payment voucher</div>
                     </div>
-                    <span className="text-xs font-bold text-emerald-600">
-                      Total Paid: ₹{payments
-                        .filter((p) => !dayBookDate || p.date === dayBookDate)
-                        .reduce((s, p) => s + (Number(p.amount) || 0), 0)
-                        .toLocaleString('en-IN')}
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-bold text-emerald-600">
+                        Total Paid: ₹{payments
+                          .filter((p) => !dayBookDate || p.date === dayBookDate)
+                          .reduce((s, p) => s + (Number(p.amount) || 0), 0)
+                          .toLocaleString('en-IN')}
+                      </span>
+                      <button
+                        onClick={() =>
+                          downloadCsv(
+                            `jobwork-payments-${new Date().toISOString().slice(0, 10)}.csv`,
+                            ['Parchi #', 'Date', 'Contractor', 'Mode', 'Notes', 'Amount (₹)'],
+                            payments
+                              .filter((p) => !dayBookDate || p.date === dayBookDate)
+                              .map((p) => [p.id, p.date, p.worker_name, p.mode, p.notes || '', p.amount])
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        <Download className="w-3 h-3" /> Export CSV
+                      </button>
+                    </div>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
@@ -1932,15 +2049,40 @@ export default function ProductionPage() {
                 ))}
               </div>
 
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-slate-500">Purchase fabric rolls and track automatic meter deductions per job-work lot</div>
-                <button
-                  onClick={() => setShowFabricModal(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
-                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                >
-                  <Plus className="w-4 h-4" /> Purchase Fabric
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() =>
+                      downloadCsv(
+                        `jobwork-fabric-stock-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ['Date', 'Fabric Name', 'Supplier', 'Purchased (mtr)', 'Consumed (mtr)', 'Remaining (mtr)', 'Rate (₹/mtr)', 'Total Cost (₹)', 'Notes'],
+                        fabrics.map((f) => [
+                          f.date,
+                          f.fabric_name,
+                          f.supplier || '',
+                          f.purchased_mtr,
+                          f.consumed_mtr,
+                          f.remaining_mtr,
+                          f.rate_per_mtr,
+                          f.total_cost,
+                          f.notes || '',
+                        ])
+                      )
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
+                  <button
+                    onClick={() => setShowFabricModal(true)}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    <Plus className="w-4 h-4" /> Purchase Fabric
+                  </button>
+                </div>
               </div>
 
               {fabrics.length === 0 ? (
@@ -2029,7 +2171,29 @@ export default function ProductionPage() {
                     style={{ borderColor: '#e5e7eb' }}
                   />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() =>
+                      downloadCsv(
+                        `jobwork-products-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ['Design Code', 'Product Name', 'Category', 'Fabric/GSM', 'Sizes', 'Job-Work Rate (₹)', 'Wholesale Rate (₹)', 'Notes'],
+                        customProducts.map((p) => [
+                          p.code,
+                          p.name,
+                          p.category,
+                          p.gsm,
+                          p.sizes,
+                          p.job_work_rate,
+                          p.wholesale_rate,
+                          p.notes || '',
+                        ])
+                      )
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
                   <button
                     onClick={() => setShowFabricModal(true)}
                     className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
@@ -2131,7 +2295,31 @@ export default function ProductionPage() {
           {!loading && activeView === 'analytics' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
               <div className="rounded-2xl border p-5 bg-white" style={{ borderColor: '#e5e7eb' }}>
-                <div className="text-sm font-bold text-slate-900 mb-4">Pending Pieces by Contractor</div>
+                <div className="flex items-center justify-between mb-4">
+                  <div className="text-sm font-bold text-slate-900">Pending Pieces by Contractor</div>
+                  <button
+                    onClick={() =>
+                      downloadCsv(
+                        `jobwork-analytics-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ['Contractor', 'Details', 'Given Pcs', 'Received Pcs', 'Pending Pcs', 'Earned (₹)', 'Paid (₹)', 'Due (₹)'],
+                        contractors.map((c) => [
+                          c.name,
+                          c.hindi_name,
+                          c.total_given,
+                          c.total_received,
+                          c.total_pending_pcs,
+                          c.gross_earned,
+                          c.total_paid,
+                          c.pending_balance,
+                        ])
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
+                </div>
                 <div className="space-y-3">
                   {[...contractors].sort((a, b) => b.total_pending_pcs - a.total_pending_pcs).slice(0, 8).map((c) => {
                     const pct = c.total_given > 0 ? Math.round((c.total_pending_pcs / c.total_given) * 100) : 0;
@@ -2247,7 +2435,28 @@ export default function ProductionPage() {
                 <div className="text-xs font-semibold text-slate-500">
                   Only the Owner can add staff/managers, change PINs, or grant Edit &amp; Delete permissions.
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() =>
+                      downloadCsv(
+                        `jobwork-users-${new Date().toISOString().slice(0, 10)}.csv`,
+                        ['ID', 'Name', 'Role', 'Can Edit', 'Can Delete', 'Can Pay', 'Active'],
+                        erpUsers.map((u) => [
+                          u.id,
+                          u.name,
+                          u.role,
+                          u.role === 'owner' || u.canEdit ? 'Yes' : 'No',
+                          u.role === 'owner' || u.canDelete ? 'Yes' : 'No',
+                          u.role === 'owner' || u.canPay ? 'Yes' : 'No',
+                          u.active !== false ? 'Active' : 'Disabled',
+                        ])
+                      )
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-600 bg-white hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
                   <button
                     onClick={() => setShowPins((s) => !s)}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-600 bg-white hover:bg-slate-50"
