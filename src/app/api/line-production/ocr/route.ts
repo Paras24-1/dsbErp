@@ -100,6 +100,9 @@ export async function POST(req: Request) {
                 ],
               },
             ],
+            generationConfig: {
+              response_mime_type: 'application/json',
+            },
           }),
         }
       );
