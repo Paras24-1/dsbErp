@@ -178,7 +178,7 @@ lot_no, date, code, master, factory, size, weight, pieces, colour, worker_name, 
         };
 
         let lastErr = '';
-        for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+        for (const model of ['gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash']) {
           const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`;
           const res = await fetch(geminiUrl, {
             method: 'POST',
