@@ -100,12 +100,26 @@ export default function ProductionPage() {
     radius_m: 150,
     shift_start: '09:30',
   });
-  const [attEmpName, setAttEmpName] = useState('');
+  const [attEmployees, setAttEmployees] = useState<Array<{ id: string; name: string; pin: string }>>([
+    { id: 'emp-1', name: 'Harinath', pin: '1111' },
+    { id: 'emp-2', name: 'Sotam', pin: '2222' },
+    { id: 'emp-3', name: 'Darshan', pin: '3333' },
+    { id: 'emp-4', name: 'Mukesh', pin: '4444' },
+    { id: 'emp-5', name: 'Satpal', pin: '5555' },
+  ]);
+  const [attPinInput, setAttPinInput] = useState('');
+  const [newAttEmpName, setNewAttEmpName] = useState('');
+  const [newAttEmpPin, setNewAttEmpPin] = useState('');
   const [attDateFilter, setAttDateFilter] = useState('');
   const [isPunching, setIsPunching] = useState(false);
   const [attError, setAttError] = useState('');
   const [attStatusMsg, setAttStatusMsg] = useState('');
   const [simulateOutside, setSimulateOutside] = useState(false);
+
+  const matchedAttEmployee = useMemo(
+    () => attEmployees.find((e) => e.pin === attPinInput.trim()) || null,
+    [attEmployees, attPinInput]
+  );
 
   useEffect(() => {
     try {
@@ -113,6 +127,7 @@ export default function ProductionPage() {
       if (savedAtt) {
         const parsed = JSON.parse(savedAtt);
         if (Array.isArray(parsed.attendanceRecords)) setAttendanceRecords(parsed.attendanceRecords);
+        if (Array.isArray(parsed.attEmployees)) setAttEmployees(parsed.attEmployees);
         if (parsed.geofence) setGeofence(parsed.geofence);
       }
     } catch {}
@@ -120,9 +135,9 @@ export default function ProductionPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('dsb_attendance_v1', JSON.stringify({ attendanceRecords, geofence }));
+      localStorage.setItem('dsb_attendance_v1', JSON.stringify({ attendanceRecords, attEmployees, geofence }));
     } catch {}
-  }, [attendanceRecords, geofence]);
+  }, [attendanceRecords, attEmployees, geofence]);
 
   const handleSetFactoryLocation = () => {
     if (!navigator.geolocation) {
@@ -145,11 +160,11 @@ export default function ProductionPage() {
   };
 
   const handlePunchAttendance = async (type: 'in' | 'out') => {
-    const name = attEmpName.trim();
-    if (!name) {
-      setAttError('Please enter or select an employee name.');
+    if (!matchedAttEmployee) {
+      setAttError('Please enter a valid employee secret PIN.');
       return;
     }
+    const name = matchedAttEmployee.name;
     setIsPunching(true);
     setAttError('');
     setAttStatusMsg('');
@@ -190,6 +205,7 @@ export default function ProductionPage() {
             ...prev,
           ]);
           setAttStatusMsg(`Punched IN: ${json.employee_name} at ${timeNow} (${json.distance_m}m from factory)`);
+          setAttPinInput('');
         } else {
           const idx = attendanceRecords.findIndex(
             (a) => a.date === today && a.employee_name.toLowerCase() === json.employee_name.toLowerCase() && !a.punch_out
@@ -208,6 +224,7 @@ export default function ProductionPage() {
             prev.map((a, i) => (i === idx ? { ...a, punch_out: timeNow, hours: calcHrs(a.punch_in, timeNow) } : a))
           );
           setAttStatusMsg(`Punched OUT: ${json.employee_name} at ${timeNow} (${json.distance_m}m from factory)`);
+          setAttPinInput('');
         }
       } finally {
         setIsPunching(false);
@@ -1422,28 +1439,37 @@ export default function ProductionPage() {
                   </div>
 
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 block mb-1">Employee / Tailor Name</label>
+                    <label className="text-xs font-semibold text-slate-700 block mb-1">Enter Your Secret PIN</label>
                     <input
-                      value={attEmpName}
-                      onChange={(e) => setAttEmpName(e.target.value)}
-                      placeholder="Enter employee name or pick below…"
-                      className="w-full px-3 py-2 text-xs font-bold rounded-xl border"
-                      style={{ borderColor: '#e5e7eb' }}
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={attPinInput}
+                      onChange={(e) => {
+                        setAttPinInput(e.target.value);
+                        setAttError('');
+                      }}
+                      placeholder="Enter secret PIN (e.g. 1111)"
+                      className="w-full px-3 py-2.5 text-sm font-black tracking-widest rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: matchedAttEmployee ? '#10b981' : '#e5e7eb' }}
                     />
-                    {workers.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-2">
-                        {workers.slice(0, 8).map((w) => (
-                          <button
-                            key={w.id}
-                            type="button"
-                            onClick={() => setAttEmpName(w.name)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                              attEmpName === w.name ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'
-                            }`}
-                          >
-                            {w.name}
-                          </button>
-                        ))}
+                    {matchedAttEmployee ? (
+                      <div className="mt-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs">
+                        <span className="font-bold text-emerald-800 flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          Employee: {matchedAttEmployee.name}
+                        </span>
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                          PIN Verified
+                        </span>
+                      </div>
+                    ) : attPinInput.trim().length >= 4 ? (
+                      <div className="mt-2 text-xs font-bold text-rose-600">
+                        Invalid PIN — no employee found
+                      </div>
+                    ) : (
+                      <div className="mt-1.5 text-[11px] text-slate-400">
+                        Name appears automatically when you enter your secret PIN.
                       </div>
                     )}
                   </div>
@@ -1477,16 +1503,16 @@ export default function ProductionPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       onClick={() => handlePunchAttendance('in')}
-                      disabled={isPunching}
-                      className="py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50 flex items-center justify-center gap-1.5"
+                      disabled={isPunching || !matchedAttEmployee}
+                      className="py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-40 flex items-center justify-center gap-1.5"
                       style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
                     >
                       <Clock className="w-3.5 h-3.5" /> {isPunching ? 'Checking GPS…' : 'Punch In'}
                     </button>
                     <button
                       onClick={() => handlePunchAttendance('out')}
-                      disabled={isPunching}
-                      className="py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50 flex items-center justify-center gap-1.5"
+                      disabled={isPunching || !matchedAttEmployee}
+                      className="py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-40 flex items-center justify-center gap-1.5"
                       style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                     >
                       <Clock className="w-3.5 h-3.5" /> {isPunching ? 'Checking GPS…' : 'Punch Out'}
@@ -1561,6 +1587,63 @@ export default function ProductionPage() {
                         onChange={(e) => setGeofence((p) => ({ ...p, shift_start: e.target.value }))}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold"
                       />
+                    </div>
+                  </div>
+
+                  {/* Employee Secret PINs Directory */}
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <div className="text-xs font-bold text-slate-800">Employee Secret PINs</div>
+                    <div className="flex gap-2">
+                      <input
+                        value={newAttEmpName}
+                        onChange={(e) => setNewAttEmpName(e.target.value)}
+                        placeholder="Employee Name"
+                        className="flex-1 px-2.5 py-1.5 text-xs rounded-xl border border-slate-200"
+                      />
+                      <input
+                        value={newAttEmpPin}
+                        onChange={(e) => setNewAttEmpPin(e.target.value)}
+                        placeholder="PIN (e.g. 6666)"
+                        maxLength={6}
+                        className="w-28 px-2.5 py-1.5 text-xs font-mono font-bold rounded-xl border border-slate-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newAttEmpName.trim() || newAttEmpPin.trim().length < 4) return;
+                          if (attEmployees.some((e) => e.pin === newAttEmpPin.trim())) {
+                            setAttError('PIN already assigned to another employee!');
+                            return;
+                          }
+                          setAttEmployees((prev) => [
+                            ...prev,
+                            { id: `emp-${Date.now()}`, name: newAttEmpName.trim(), pin: newAttEmpPin.trim() },
+                          ]);
+                          setNewAttEmpName('');
+                          setNewAttEmpPin('');
+                          setAttError('');
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                      {attEmployees.map((emp) => (
+                        <span
+                          key={emp.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                        >
+                          {emp.name} <span className="font-mono text-indigo-600">({emp.pin})</span>
+                          <button
+                            type="button"
+                            onClick={() => setAttEmployees((prev) => prev.filter((x) => x.id !== emp.id))}
+                            className="text-rose-500 hover:text-rose-700 font-bold"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
                     </div>
                   </div>
                 </div>
