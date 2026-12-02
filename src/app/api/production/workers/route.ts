@@ -27,7 +27,15 @@ export async function GET() {
         (acc: number, l: any) => acc + (Number(l.received_qty ?? l.pieces) || 0),
         0
       );
-      const totalPendingPcs = Math.max(0, totalGiven - totalReceived);
+      const totalRejection = workerLots.reduce(
+        (acc: number, l: any) => acc + (Number(l.rejection_qty) || 0),
+        0
+      );
+      const totalShortage = workerLots.reduce(
+        (acc: number, l: any) => acc + (Number(l.shortage_qty) || 0),
+        0
+      );
+      const totalPendingPcs = Math.max(0, totalGiven - (totalReceived + totalRejection + totalShortage));
       const grossEarned = workerLots.reduce(
         (acc: number, l: any) => acc + (Number(l.wage_earned) || 0),
         0

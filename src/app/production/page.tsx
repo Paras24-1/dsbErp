@@ -25,6 +25,9 @@ interface LotRow {
   weight: number;
   given_qty?: number;
   received_qty?: number;
+  rejection_qty?: number;
+  shortage_qty?: number;
+  closure_note?: string;
   pieces: number;
   colour: string;
   worker_id?: string;
@@ -258,6 +261,9 @@ export default function ProductionPage() {
   // Receive Pieces Modal
   const [receiveLot, setReceiveLot] = useState<LotRow | null>(null);
   const [receiveQtyInput, setReceiveQtyInput] = useState('');
+  const [receiveRejInput, setReceiveRejInput] = useState('0');
+  const [receiveShortInput, setReceiveShortInput] = useState('0');
+  const [receiveNoteInput, setReceiveNoteInput] = useState('');
   const [isSavingReceive, setIsSavingReceive] = useState(false);
 
   // Manual Add Lot Modal
@@ -589,15 +595,18 @@ export default function ProductionPage() {
   };
 
   const handleReceivePieces = async () => {
-    if (!receiveLot || !receiveQtyInput) return;
-    const qty = Number(receiveQtyInput);
+    if (!receiveLot) return;
+    const qty = Math.max(0, Number(receiveQtyInput) || 0);
+    const rej = Math.max(0, Number(receiveRejInput) || 0);
+    const short = Math.max(0, Number(receiveShortInput) || 0);
+    const total = qty + rej + short;
     const pending = getPending(receiveLot);
-    if (!qty || qty <= 0) {
-      showToast('Enter a valid received quantity');
+    if (total <= 0) {
+      showToast('Enter at least 1 piece in Received, Rejection, or Shortage');
       return;
     }
-    if (qty > pending) {
-      showToast(`Cannot receive ${qty} pcs! Only ${pending} pcs pending on Lot #${receiveLot.lot_no}.`);
+    if (total > pending) {
+      showToast(`Total (${total} pcs) exceeds pending (${pending} pcs) on Lot #${receiveLot.lot_no}.`);
       return;
     }
     setIsSavingReceive(true);
@@ -605,16 +614,29 @@ export default function ProductionPage() {
       const res = await fetch('/api/production/lots', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lot_no: receiveLot.lot_no, add_received_qty: qty }),
+        body: JSON.stringify({
+          lot_no: receiveLot.lot_no,
+          add_received_qty: qty,
+          add_rejection_qty: rej,
+          add_shortage_qty: short,
+          closure_note: receiveNoteInput.trim(),
+        }),
       });
       const json = await res.json();
       if (json.success) {
-        showToast(`Received +${qty} pcs on Lot #${receiveLot.lot_no} (${receiveLot.worker_name})`);
+        const parts = [];
+        if (qty > 0) parts.push(`+${qty} Recd`);
+        if (rej > 0) parts.push(`+${rej} Rej`);
+        if (short > 0) parts.push(`+${short} Short`);
+        showToast(`Lot #${receiveLot.lot_no}: ${parts.join(', ')}`);
         setReceiveLot(null);
         setReceiveQtyInput('');
+        setReceiveRejInput('0');
+        setReceiveShortInput('0');
+        setReceiveNoteInput('');
         await fetchData();
       } else {
-        showToast(json.error || 'Failed to receive pieces');
+        showToast(json.error || 'Failed to update lot');
       }
     } finally {
       setIsSavingReceive(false);
@@ -740,6 +762,9 @@ export default function ProductionPage() {
     }
     setReceiveLot(chosen);
     setReceiveQtyInput(String(Math.min(50, getPending(chosen))));
+    setReceiveRejInput('0');
+    setReceiveShortInput('0');
+    setReceiveNoteInput('');
   };
 
   const handleAddManualLot = async (e?: React.FormEvent | React.MouseEvent) => {
@@ -854,15 +879,17 @@ export default function ProductionPage() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [chatMessages]);
 
-  // Helpers for Given / Received / Pending
+  // Helpers for Given / Received / Rejection / Shortage / Pending
   const getGiven = (l: LotRow) => Number(l.given_qty ?? l.pieces) || 0;
   const getReceived = (l: LotRow) => Number(l.received_qty ?? l.pieces) || 0;
-  const getPending = (l: LotRow) => Math.max(0, getGiven(l) - getReceived(l));
+  const getRejection = (l: LotRow) => Number(l.rejection_qty ?? 0) || 0;
+  const getShortage = (l: LotRow) => Number(l.shortage_qty ?? 0) || 0;
+  const getPending = (l: LotRow) => Math.max(0, getGiven(l) - (getReceived(l) + getRejection(l) + getShortage(l)));
 
   // KPIs
   const totalGivenPcs = useMemo(() => lots.reduce((acc, l) => acc + getGiven(l), 0), [lots]);
   const totalReceivedPcs = useMemo(() => lots.reduce((acc, l) => acc + getReceived(l), 0), [lots]);
-  const totalPendingPcs = useMemo(() => Math.max(0, totalGivenPcs - totalReceivedPcs), [totalGivenPcs, totalReceivedPcs]);
+  const totalPendingPcs = useMemo(() => lots.reduce((acc, l) => acc + getPending(l), 0), [lots]);
   const totalWagesEarned = useMemo(() => lots.reduce((acc, l) => acc + (Number(l.wage_earned) || 0), 0), [lots]);
   const totalWagesPaid = useMemo(() => contractors.reduce((acc, c) => acc + (Number(c.total_paid) || 0), 0), [contractors]);
   const totalWagesPending = useMemo(() => contractors.reduce((acc, c) => acc + Math.max(0, Number(c.pending_balance) || 0), 0), [contractors]);
@@ -1401,7 +1428,7 @@ export default function ProductionPage() {
                   onClick={() =>
                     downloadCsv(
                       `jobwork-lots-${new Date().toISOString().slice(0, 10)}.csv`,
-                      ['Lot #', 'Date', 'Design Code', 'Contractor', 'Unit', 'Given Pcs', 'Received Pcs', 'Pending Pcs', 'Rate (₹)', 'Payable (₹)', 'Stage', 'Fabric', 'Meters Used'],
+                      ['Lot #', 'Date', 'Design Code', 'Contractor', 'Unit', 'Given Pcs', 'Received Pcs', 'Rejection Pcs', 'Shortage Pcs', 'Pending Pcs', 'Rate (₹)', 'Payable (₹)', 'Stage', 'Fabric', 'Meters Used', 'Notes'],
                       filteredLots.map((l) => [
                         l.lot_no,
                         l.date,
@@ -1410,12 +1437,15 @@ export default function ProductionPage() {
                         l.factory || 'UNIT-A',
                         getGiven(l),
                         getReceived(l),
+                        getRejection(l),
+                        getShortage(l),
                         getPending(l),
                         l.stitching_rate,
                         l.wage_earned,
                         STATUS_CONFIG[l.status || 'verified']?.label || l.status || '',
                         l.fabric_name || '',
                         l.fabric_consumed_mtr || 0,
+                        l.closure_note || '',
                       ])
                     )
                   }
@@ -1497,7 +1527,15 @@ export default function ProductionPage() {
                                 {lot.worker_hindi && <div className="text-[10px] text-slate-400">{lot.worker_hindi}</div>}
                               </td>
                               <td className="px-3 py-2.5 font-bold text-slate-900">{given}</td>
-                              <td className="px-3 py-2.5 font-bold text-emerald-600">{recd}</td>
+                              <td className="px-3 py-2.5 font-bold text-emerald-600">
+                                {recd}
+                                {(getRejection(lot) > 0 || getShortage(lot) > 0) && (
+                                  <div className="text-[10px] font-semibold text-rose-500">
+                                    {getRejection(lot) > 0 ? `Rej: ${getRejection(lot)} ` : ''}
+                                    {getShortage(lot) > 0 ? `Short: ${getShortage(lot)}` : ''}
+                                  </div>
+                                )}
+                              </td>
                               <td className="px-3 py-2.5">
                                 {pending > 0 ? (
                                   <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-700 border border-amber-200">{pending}</span>
@@ -2598,79 +2636,137 @@ export default function ProductionPage() {
             MODALS
         ════════════════════════════════════════════════════════════════════ */}
 
-        {/* Receive Pieces Modal */}
-        {receiveLot && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
-              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
-                <div>
-                  <div className="text-sm font-bold text-white">Receive Pieces from Contractor</div>
-                  <div className="text-[11px] text-emerald-300">Updates received count, pending balance & payable</div>
-                </div>
-                <button onClick={() => setReceiveLot(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
-              </div>
-              <div className="p-5 space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Select Pending Lot & Contractor</label>
-                  <select
-                    value={receiveLot.lot_no}
-                    onChange={(e) => {
-                      const next = lots.find((l) => Number(l.lot_no) === Number(e.target.value));
-                      if (next) {
-                        setReceiveLot(next);
-                        setReceiveQtyInput(String(Math.min(50, getPending(next))));
-                      }
-                    }}
-                    className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
-                    style={{ borderColor: '#e5e7eb' }}
-                  >
-                    {lots.filter((l) => getPending(l) > 0).map((l) => (
-                      <option key={l.lot_no} value={l.lot_no}>
-                        #{l.lot_no} — {l.worker_name} ({getPending(l)} pcs pending)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="p-3 rounded-xl bg-indigo-50 text-xs space-y-1">
-                  <div className="font-bold text-slate-900">{receiveLot.worker_name} · {receiveLot.code}</div>
-                  <div className="text-slate-600">
-                    Given: <b>{getGiven(receiveLot)}</b> · Already Recd: <b className="text-emerald-600">{getReceived(receiveLot)}</b> · Pending: <b className="text-amber-600">{getPending(receiveLot)} pcs</b>
+        {/* Receive / Reject / Shortage Modal */}
+        {receiveLot && (() => {
+          const curPending = getPending(receiveLot);
+          const qGood = Math.max(0, Number(receiveQtyInput) || 0);
+          const qRej = Math.max(0, Number(receiveRejInput) || 0);
+          const qShort = Math.max(0, Number(receiveShortInput) || 0);
+          const totalEntered = qGood + qRej + qShort;
+          const isOver = totalEntered > curPending;
+          const remainingAfter = Math.max(0, curPending - totalEntered);
+          return (
+            <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+              <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl max-h-[90vh] flex flex-col" style={{ borderColor: '#e5e7eb' }}>
+                <div className="px-5 py-4 border-b flex items-center justify-between flex-shrink-0" style={{ background: '#0a0e1a' }}>
+                  <div>
+                    <div className="text-sm font-bold text-white">Receive / Rejection / Shortage</div>
+                    <div className="text-[11px] text-emerald-300">Updates received, rejection, shortage &amp; closes lot</div>
                   </div>
+                  <button onClick={() => setReceiveLot(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Pieces Received Now</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={getPending(receiveLot)}
-                    value={receiveQtyInput}
-                    onChange={(e) => setReceiveQtyInput(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
-                    style={{
-                      borderColor: Number(receiveQtyInput) > getPending(receiveLot) ? '#f43f5e' : '#e5e7eb',
-                    }}
-                  />
-                  {Number(receiveQtyInput) > getPending(receiveLot) && (
-                    <div className="mt-2 p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
-                      Cannot receive {receiveQtyInput} pcs — only {getPending(receiveLot)} pcs pending on Lot #{receiveLot.lot_no}!
+                <div className="p-5 space-y-3.5 overflow-y-auto">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Select Pending Lot &amp; Contractor</label>
+                    <select
+                      value={receiveLot.lot_no}
+                      onChange={(e) => {
+                        const next = lots.find((l) => Number(l.lot_no) === Number(e.target.value));
+                        if (next) {
+                          setReceiveLot(next);
+                          setReceiveQtyInput(String(Math.min(50, getPending(next))));
+                          setReceiveRejInput('0');
+                          setReceiveShortInput('0');
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      {lots.filter((l) => getPending(l) > 0).map((l) => (
+                        <option key={l.lot_no} value={l.lot_no}>
+                          #{l.lot_no} — {l.worker_name} ({getPending(l)} pcs pending)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="p-3 rounded-xl bg-indigo-50 text-xs space-y-1">
+                    <div className="font-bold text-slate-900">{receiveLot.worker_name} · {receiveLot.code}</div>
+                    <div className="text-slate-600 flex flex-wrap gap-x-2">
+                      <span>Given: <b>{getGiven(receiveLot)}</b></span>
+                      <span>Recd: <b className="text-emerald-600">{getReceived(receiveLot)}</b></span>
+                      {getRejection(receiveLot) > 0 && <span>Rej: <b className="text-rose-600">{getRejection(receiveLot)}</b></span>}
+                      {getShortage(receiveLot) > 0 && <span>Short: <b className="text-orange-600">{getShortage(receiveLot)}</b></span>}
+                      <span>Pending: <b className="text-amber-600">{curPending} pcs</b></span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-bold text-emerald-700 mb-1 block">Good Recd</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={receiveQtyInput}
+                        onChange={(e) => setReceiveQtyInput(e.target.value)}
+                        className="w-full px-2.5 py-2 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
+                        style={{ borderColor: isOver ? '#f43f5e' : '#e5e7eb' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-rose-600 mb-1 block">Rejection</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={receiveRejInput}
+                        onChange={(e) => setReceiveRejInput(e.target.value)}
+                        className="w-full px-2.5 py-2 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-rose-200"
+                        style={{ borderColor: isOver ? '#f43f5e' : '#e5e7eb' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-amber-600 mb-1 block">Shortage</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={receiveShortInput}
+                        onChange={(e) => setReceiveShortInput(e.target.value)}
+                        className="w-full px-2.5 py-2 text-sm font-bold rounded-xl border outline-none focus:ring-2 focus:ring-amber-200"
+                        style={{ borderColor: isOver ? '#f43f5e' : '#e5e7eb' }}
+                      />
+                    </div>
+                  </div>
+                  {remainingAfter > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReceiveRejInput(String(qRej + remainingAfter));
+                        if (!receiveNoteInput) setReceiveNoteInput('Closed remaining pcs in rejection');
+                      }}
+                      className="w-full py-1.5 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition"
+                    >
+                      Close Lot: Move remaining {remainingAfter} pcs to Rejection
+                    </button>
+                  )}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes / Reason (Optional)</label>
+                    <input
+                      value={receiveNoteInput}
+                      onChange={(e) => setReceiveNoteInput(e.target.value)}
+                      placeholder="e.g. 5 pcs missing part / 4 pcs bundle short"
+                      className="w-full px-3 py-2 text-xs rounded-xl border outline-none"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  {isOver && (
+                    <div className="p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
+                      Total ({totalEntered} pcs) exceeds pending ({curPending} pcs) on Lot #{receiveLot.lot_no}!
                     </div>
                   )}
-                </div>
-                <div className="flex gap-3">
-                  <button onClick={() => setReceiveLot(null)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
-                  <button
-                    onClick={handleReceivePieces}
-                    disabled={isSavingReceive || !receiveQtyInput || Number(receiveQtyInput) <= 0 || Number(receiveQtyInput) > getPending(receiveLot)}
-                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50"
-                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
-                  >
-                    {isSavingReceive ? 'Saving…' : 'Confirm Received'}
-                  </button>
+                  <div className="flex gap-3 pt-1">
+                    <button onClick={() => setReceiveLot(null)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                    <button
+                      onClick={handleReceivePieces}
+                      disabled={isSavingReceive || totalEntered <= 0 || isOver}
+                      className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50"
+                      style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                    >
+                      {isSavingReceive ? 'Saving…' : remainingAfter === 0 && totalEntered > 0 ? 'Save & Close Lot' : 'Confirm Entry'}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Pay Contractor Modal */}
         {showPayModal && selectedContractorForPay && (

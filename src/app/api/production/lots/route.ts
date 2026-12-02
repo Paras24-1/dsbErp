@@ -71,7 +71,7 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const body = await req.json();
-    const { lot_no, add_received_qty } = body;
+    const { lot_no, add_received_qty, add_rejection_qty, add_shortage_qty, closure_note } = body;
     const lots = await readStore<any[]>(KEY, FILE, []);
 
     const idx = lots.findIndex((l: any) => Number(l.lot_no) === Number(lot_no));
@@ -82,31 +82,45 @@ export async function PATCH(req: Request) {
     const lot = lots[idx];
     const given = Number(lot.given_qty ?? lot.pieces) || 0;
     const currentReceived = Number(lot.received_qty ?? 0) || 0;
-    const pending = Math.max(0, given - currentReceived);
-    const addQty = Number(add_received_qty) || 0;
+    const currentRejection = Number(lot.rejection_qty ?? 0) || 0;
+    const currentShortage = Number(lot.shortage_qty ?? 0) || 0;
+    const pending = Math.max(0, given - (currentReceived + currentRejection + currentShortage));
 
-    if (addQty <= 0) {
+    const addRecd = Math.max(0, Number(add_received_qty) || 0);
+    const addRej = Math.max(0, Number(add_rejection_qty) || 0);
+    const addShort = Math.max(0, Number(add_shortage_qty) || 0);
+    const totalAdd = addRecd + addRej + addShort;
+
+    if (totalAdd <= 0) {
       return NextResponse.json(
-        { success: false, error: 'Received quantity must be greater than 0.' },
+        { success: false, error: 'Enter at least 1 piece in Received, Rejection, or Shortage.' },
         { status: 400 }
       );
     }
-    if (addQty > pending) {
+    if (totalAdd > pending) {
       return NextResponse.json(
         {
           success: false,
-          error: `Cannot receive ${addQty} pcs! Only ${pending} pcs pending on Lot #${lot_no}.`,
+          error: `Total (${totalAdd} pcs) exceeds pending (${pending} pcs) on Lot #${lot_no}.`,
         },
         { status: 400 }
       );
     }
 
-    const nextReceived = currentReceived + addQty;
+    const nextReceived = currentReceived + addRecd;
+    const nextRejection = currentRejection + addRej;
+    const nextShortage = currentShortage + addShort;
+    const totalAccounted = nextReceived + nextRejection + nextShortage;
 
     lot.given_qty = given;
     lot.received_qty = nextReceived;
+    lot.rejection_qty = nextRejection;
+    lot.shortage_qty = nextShortage;
+    if (closure_note) {
+      lot.closure_note = lot.closure_note ? `${lot.closure_note}; ${closure_note}` : String(closure_note);
+    }
     lot.wage_earned = nextReceived * (Number(lot.stitching_rate) || 0);
-    lot.status = nextReceived >= given ? 'verified' : nextReceived > 0 ? 'stitching' : 'cutting';
+    lot.status = totalAccounted >= given ? 'verified' : nextReceived > 0 ? 'stitching' : 'cutting';
 
     lots[idx] = lot;
     await writeStore(KEY, FILE, lots);
