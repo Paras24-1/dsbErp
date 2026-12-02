@@ -295,6 +295,7 @@ export default function LineProductionDemoPage() {
   const [scanImage, setScanImage] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [scanResult, setScanResult] = useState<any>(null);
+  const [scanError, setScanError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const showToast = (msg: string) => {
@@ -594,8 +595,39 @@ export default function LineProductionDemoPage() {
   const handleUploadScan = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setScanError('');
+    setScanResult(null);
     const reader = new FileReader();
-    reader.onload = () => setScanImage(reader.result as string);
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1600;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          setScanImage(canvas.toDataURL('image/jpeg', 0.82));
+        } else {
+          setScanImage(dataUrl);
+        }
+      };
+      img.onerror = () => setScanImage(dataUrl);
+      img.src = dataUrl;
+    };
     reader.readAsDataURL(file);
   };
 
@@ -603,20 +635,31 @@ export default function LineProductionDemoPage() {
     if (!scanImage) return;
     setIsScanning(true);
     setScanResult(null);
+    setScanError('');
     try {
       const res = await fetch('/api/line-production/ocr', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: scanImage, sheetType: scanType }),
       });
-      const json = await res.json();
+      const text = await res.text();
+      let json: any = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        setScanError(`Server error (${res.status}): ${text.slice(0, 120)}`);
+        showToast(`Scan failed (${res.status})`);
+        return;
+      }
       if (json.success) {
         setScanResult(json.data);
         showToast('AI Sheet Scan complete!');
       } else {
+        setScanError(json.error || 'AI scan failed');
         showToast(json.error || 'AI scan failed');
       }
     } catch (err: any) {
+      setScanError(err.message || 'Network/scan error');
       showToast(err.message || 'Scan error');
     } finally {
       setIsScanning(false);
@@ -1480,6 +1523,13 @@ export default function LineProductionDemoPage() {
                   </button>
                 )}
               </div>
+
+              {scanError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{scanError}</span>
+                </div>
+              )}
 
               {!scanResult ? (
                 <div className="text-xs text-slate-400 py-12 text-center">
