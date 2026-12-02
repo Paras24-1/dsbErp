@@ -556,7 +556,12 @@ export default function LineProductionDemoPage() {
 
   const handleCreateChallan = (e: React.FormEvent) => {
     e.preventDefault();
-    const id = `CH-${newChNo}-${Date.now().toString().slice(-3)}`;
+    const cleanNo = newChNo.trim();
+    if (challans.some((c) => c.challan_no.trim().toLowerCase() === cleanNo.toLowerCase())) {
+      showToast(`Challan #${cleanNo} already exists! Duplicate challans are not allowed.`);
+      return;
+    }
+    const id = `CH-${cleanNo}-${Date.now().toString().slice(-3)}`;
     const created: ChallanRecord = {
       id,
       challan_no: newChNo,
@@ -1801,18 +1806,15 @@ export default function LineProductionDemoPage() {
                   const chNo = String(scanResult.challan_no || '').trim();
                   const exists = chNo && challans.some((c) => c.challan_no.trim().toLowerCase() === chNo.toLowerCase());
                   return exists ? (
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                        Already Imported (#{chNo})
+                      </span>
                       <button
                         onClick={() => handleImportScannedCutting(true)}
                         className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700"
                       >
-                        Update #{chNo}
-                      </button>
-                      <button
-                        onClick={() => handleImportScannedCutting(false)}
-                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
-                      >
-                        + Add as New
+                        Overwrite #{chNo}
                       </button>
                     </div>
                   ) : (
