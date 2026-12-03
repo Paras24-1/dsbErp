@@ -81,6 +81,7 @@ export default function ProductionPage() {
     'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'attendance' | 'analytics' | 'assistant'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Geofenced Attendance States
   const [attendanceRecords, setAttendanceRecords] = useState<Array<{
@@ -493,11 +494,21 @@ export default function ProductionPage() {
     <ErpGate pageTitle="Factory Production & Labour Suite" pageSubtitle="Lot Registers, Tailor Wages & Factory Analytics" requiredRole="manager">
       <div className="flex h-screen overflow-hidden" style={{ background: '#F0F2F7', fontFamily: 'Inter, system-ui, sans-serif' }}>
 
+        {/* Mobile Drawer Backdrop */}
+        {mobileMenuOpen && (
+          <div
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden"
+          />
+        )}
+
         {/* ════════════════════════════════════════════════════════════════════
-            LEFT SIDEBAR
+            LEFT SIDEBAR (Desktop fixed + Mobile slide-over drawer)
         ════════════════════════════════════════════════════════════════════ */}
         <aside
-          className="flex flex-col h-full fixed left-0 top-0 z-50 transition-all duration-300"
+          className={`flex flex-col h-full fixed left-0 top-0 z-50 transition-all duration-300 ${
+            mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+          }`}
           style={{
             width: sidebarCollapsed ? 64 : 240,
             background: '#0A0E1A',
@@ -517,10 +528,17 @@ export default function ProductionPage() {
             )}
             <button
               onClick={() => setSidebarCollapsed(c => !c)}
-              className="ml-auto p-1 rounded-lg transition"
+              className="hidden md:block ml-auto p-1 rounded-lg transition"
               style={{ color: '#4b5563' }}
             >
               <Menu className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setMobileMenuOpen(false)}
+              className="md:hidden ml-auto p-1 rounded-lg text-slate-400 hover:text-white"
+              aria-label="Close menu"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
 
@@ -537,7 +555,10 @@ export default function ProductionPage() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveView(item.id as any)}
+                  onClick={() => {
+                    setActiveView(item.id as any);
+                    setMobileMenuOpen(false);
+                  }}
                   className="w-full flex items-center rounded-xl transition-all duration-150 group relative"
                   style={{
                     padding: sidebarCollapsed ? '10px 12px' : '9px 12px',
@@ -618,36 +639,48 @@ export default function ProductionPage() {
             MAIN CONTENT
         ════════════════════════════════════════════════════════════════════ */}
         <main
-          className="flex-1 flex flex-col h-full overflow-y-auto"
-          style={{ marginLeft: sidebarCollapsed ? 64 : 240, transition: 'margin 0.3s' }}
+          className={`flex-1 min-w-0 flex flex-col h-full overflow-y-auto pb-20 md:pb-6 transition-all duration-300 ml-0 ${
+            sidebarCollapsed ? 'md:ml-[64px]' : 'md:ml-[240px]'
+          }`}
         >
           {/* Top Header Bar */}
-          <header className="sticky top-0 z-30 flex items-center justify-between px-6 py-3.5 border-b" style={{ background: '#fff', borderColor: '#e5e7eb' }}>
-            <div>
-              <h1 className="text-base font-bold text-slate-900">{currentPage.title}</h1>
-              <p className="text-xs text-slate-500 mt-0.5">{currentPage.subtitle}</p>
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-6 py-3 sm:py-3.5 border-b" style={{ background: '#fff', borderColor: '#e5e7eb' }}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open menu"
+                className="md:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 flex-shrink-0"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="text-sm sm:text-base font-bold text-slate-900 truncate">{currentPage.title}</h1>
+                <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">{currentPage.subtitle}</p>
+              </div>
             </div>
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' }}>
+            <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+              <div className="hidden sm:flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: '#f0fdf4', color: '#16a34a', border: '1px solid #bbf7d0' }}>
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Floor Active
               </div>
               <button
                 onClick={fetchData}
-                className="flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition hover:bg-slate-50"
+                className="flex items-center gap-1.5 text-xs font-medium px-2.5 sm:px-3 py-1.5 rounded-lg border transition hover:bg-slate-50"
                 style={{ borderColor: '#e5e7eb', color: '#6b7280' }}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Refresh
+                <span className="hidden sm:inline">Refresh</span>
               </button>
               {activeView === 'list' && (
                 <button
                   onClick={() => setActiveView('scanner')}
-                  className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-1.5 rounded-lg text-white transition"
+                  className="flex items-center gap-1.5 text-xs font-semibold px-2.5 sm:px-3.5 py-1.5 rounded-lg text-white transition"
                   style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Scan Register
+                  <span className="hidden sm:inline">Scan Register</span>
+                  <span className="sm:hidden">Scan</span>
                 </button>
               )}
             </div>
@@ -655,7 +688,7 @@ export default function ProductionPage() {
 
           {/* KPI Row (always visible) */}
           {!loading && (
-            <div className="px-6 pt-5 pb-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="px-3 sm:px-6 pt-4 sm:pt-5 pb-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
               {[
                 { label: 'Total Lots', value: lots.length, icon: Hash, color: '#6366f1', bg: '#eef2ff', trend: '+3 today' },
                 { label: 'Pieces Cut', value: totalPiecesCut.toLocaleString('en-IN'), icon: Scissors, color: '#8b5cf6', bg: '#f5f3ff', trend: `${lots.length} lots` },
@@ -700,7 +733,7 @@ export default function ProductionPage() {
               VIEW: OVERVIEW
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'overview' && (
-            <div className="px-6 pb-8 pt-4 space-y-5">
+            <div className="px-3 sm:px-6 pb-8 pt-4 space-y-5">
               {/* Quick Action Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {[
@@ -828,7 +861,7 @@ export default function ProductionPage() {
               VIEW: LIST
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'list' && (
-            <div className="px-6 pb-8 pt-4 space-y-4">
+            <div className="px-3 sm:px-6 pb-8 pt-4 space-y-4">
               {/* Filters */}
               <div className="flex flex-wrap items-center gap-3">
                 <div className="relative flex-1 min-w-56">
@@ -941,7 +974,7 @@ export default function ProductionPage() {
               VIEW: KANBAN
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'kanban' && (
-            <div className="px-6 pb-8 pt-4">
+            <div className="px-3 sm:px-6 pb-8 pt-4">
               <div className="grid grid-cols-4 gap-4">
                 {[
                   { key: 'cutting', label: 'Cutting', color: '#f59e0b', bg: '#fffbeb', border: '#fde68a' },
@@ -989,7 +1022,7 @@ export default function ProductionPage() {
               VIEW: SCANNER
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'scanner' && (
-            <div className="px-6 pb-8 pt-4">
+            <div className="px-3 sm:px-6 pb-8 pt-4">
               <div className="grid grid-cols-5 gap-5 h-[calc(100vh-220px)]">
                 {/* Left: Image Panel */}
                 <div className="col-span-2 rounded-2xl overflow-hidden border flex flex-col" style={{ background: '#0a0e1a', borderColor: '#1e293b' }}>
@@ -1118,7 +1151,7 @@ export default function ProductionPage() {
               VIEW: WAGES
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'wages' && (
-            <div className="px-6 pb-8 pt-4 space-y-4">
+            <div className="px-3 sm:px-6 pb-8 pt-4 space-y-4">
               {/* Summary Bar */}
               <div className="grid grid-cols-3 gap-4">
                 {[
@@ -1209,7 +1242,7 @@ export default function ProductionPage() {
               VIEW: ANALYTICS
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'analytics' && (
-            <div className="px-6 pb-8 pt-4 space-y-5">
+            <div className="px-3 sm:px-6 pb-8 pt-4 space-y-5">
               {/* Factory Breakdown */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div className="rounded-2xl border p-5" style={{ background: '#fff', borderColor: '#e5e7eb' }}>
@@ -1305,7 +1338,7 @@ export default function ProductionPage() {
               VIEW: ASSISTANT
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'assistant' && (
-            <div className="px-6 pb-6 pt-4 flex gap-5 h-[calc(100vh-200px)]">
+            <div className="px-3 sm:px-6 pb-6 pt-4 flex gap-5 h-[calc(100vh-200px)]">
               {/* Chat Panel */}
               <div className="flex-1 flex flex-col rounded-2xl border overflow-hidden" style={{ background: '#fff', borderColor: '#e5e7eb' }}>
                 <div className="px-5 py-3.5 border-b flex items-center gap-3" style={{ borderColor: '#f3f4f6', background: 'linear-gradient(135deg,#0a0e1a,#1e293b)' }}>
@@ -1414,7 +1447,7 @@ export default function ProductionPage() {
               VIEW: GEOFENCED ATTENDANCE (GPS RADIUS)
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'attendance' && (
-            <div className="px-6 pb-8 pt-4 space-y-5">
+            <div className="px-3 sm:px-6 pb-8 pt-4 space-y-5">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {/* Employee Punch-In / Out */}
                 <div className="rounded-2xl border p-5 bg-white space-y-4" style={{ borderColor: '#e5e7eb' }}>
@@ -1855,6 +1888,32 @@ export default function ProductionPage() {
             </div>
           </div>
         )}
+
+        {/* Mobile Bottom Navigation Bar */}
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex justify-around py-1.5 px-1 shadow-lg">
+          {[
+            { id: 'overview', label: 'Home', icon: Gauge },
+            { id: 'list', label: 'Lots', icon: List },
+            { id: 'scanner', label: 'Scan', icon: Sparkles },
+            { id: 'wages', label: 'Wages', icon: Wallet },
+            { id: 'attendance', label: 'GPS', icon: MapPin },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setActiveView(item.id as any)}
+                className={`flex flex-col items-center justify-center px-2.5 py-1 rounded-xl text-[10px] font-semibold transition ${
+                  active ? 'text-indigo-600 bg-indigo-50' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
 
       </div>
     </ErpGate>
