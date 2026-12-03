@@ -72,7 +72,7 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const body = await req.json();
-    const { lot_no, add_received_qty, add_rejection_qty, add_shortage_qty, closure_note } = body;
+    const { lot_no, add_received_qty, add_rejection_qty, add_shortage_qty, closure_note, received_date } = body;
     const lots = await readStore<any[]>(KEY, FILE, []);
 
     const idx = lots.findIndex((l: any) => Number(l.lot_no) === Number(lot_no));
@@ -117,6 +117,7 @@ export async function PATCH(req: Request) {
     lot.received_qty = nextReceived;
     lot.rejection_qty = nextRejection;
     lot.shortage_qty = nextShortage;
+    lot.received_date = received_date || new Date().toISOString().slice(0, 10);
     if (closure_note) {
       lot.closure_note = lot.closure_note ? `${lot.closure_note}; ${closure_note}` : String(closure_note);
     }

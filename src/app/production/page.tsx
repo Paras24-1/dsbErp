@@ -17,6 +17,7 @@ interface LotRow {
   temp_id?: string;
   lot_no: number;
   date: string;
+  received_date?: string;
   detected_code?: string;
   code: string;
   master: string;
@@ -372,7 +373,8 @@ export default function ProductionPage() {
   const [fabNotes, setFabNotes] = useState('');
   const [payFabricTarget, setPayFabricTarget] = useState<FabricBatch | null>(null);
   const [payFabricAmount, setPayFabricAmount] = useState('');
-  const [payFabricMode, setPayFabricMode] = useState('NEFT/UPI');
+  const [payFabricMode, setPayFabricMode] = useState('Cash');
+  const [payFabricDate, setPayFabricDate] = useState(new Date().toISOString().slice(0, 10));
   const [payFabricNotes, setPayFabricNotes] = useState('');
   const [isSavingFabricPay, setIsSavingFabricPay] = useState(false);
 
@@ -428,12 +430,14 @@ export default function ProductionPage() {
   const [receiveQtyInput, setReceiveQtyInput] = useState('');
   const [receiveRejInput, setReceiveRejInput] = useState('0');
   const [receiveShortInput, setReceiveShortInput] = useState('0');
+  const [receiveDateInput, setReceiveDateInput] = useState(new Date().toISOString().slice(0, 10));
   const [receiveNoteInput, setReceiveNoteInput] = useState('');
   const [isSavingReceive, setIsSavingReceive] = useState(false);
 
   // Manual Add Lot Modal
   const [showAddLotModal, setShowAddLotModal] = useState(false);
   const [newLotNo, setNewLotNo] = useState('');
+  const [newLotDate, setNewLotDate] = useState(new Date().toISOString().slice(0, 10));
   const [newLotContractorId, setNewLotContractorId] = useState('');
   const [newLotCode, setNewLotCode] = useState('');
   const [newLotGiven, setNewLotGiven] = useState('');
@@ -449,7 +453,8 @@ export default function ProductionPage() {
   const [showPayModal, setShowPayModal] = useState(false);
   const [selectedContractorForPay, setSelectedContractorForPay] = useState<ContractorStat | null>(null);
   const [payAmount, setPayAmount] = useState('');
-  const [payMode, setPayMode] = useState('NEFT/UPI');
+  const [payMode, setPayMode] = useState('Cash');
+  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
   const [payNotes, setPayNotes] = useState('');
 
   // Passbook Modal
@@ -840,6 +845,7 @@ export default function ProductionPage() {
           add_received_qty: qty,
           add_rejection_qty: rej,
           add_shortage_qty: short,
+          received_date: receiveDateInput || new Date().toISOString().slice(0, 10),
           closure_note: receiveNoteInput.trim(),
         }),
       });
@@ -1018,7 +1024,7 @@ export default function ProductionPage() {
     try {
       const payload: LotRow = {
         lot_no: lotNum,
-        date: new Date().toISOString().slice(0, 10),
+        date: newLotDate || new Date().toISOString().slice(0, 10),
         code: newLotCode.trim() || 'STYLE-01',
         master: 'MAIN',
         factory: newLotFactory,
@@ -1411,9 +1417,9 @@ export default function ProductionPage() {
             <div className="px-3 sm:px-6 pt-4 pb-2 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
               {[
                 { label: 'Total Lots', value: lots.length, icon: Hash, color: '#6366f1', bg: '#eef2ff', trend: 'Issued' },
-                { label: 'Given Pcs', value: totalGivenPcs.toLocaleString('en-IN'), icon: Scissors, color: '#8b5cf6', bg: '#f5f3ff', trend: 'Outward' },
+                { label: 'Total Issued', value: totalGivenPcs.toLocaleString('en-IN'), icon: Scissors, color: '#8b5cf6', bg: '#f5f3ff', trend: 'All-time Outward' },
                 { label: 'Received Back', value: totalReceivedPcs.toLocaleString('en-IN'), icon: CheckCircle2, color: '#10b981', bg: '#f0fdf4', trend: `${Math.round((totalReceivedPcs / Math.max(1, totalGivenPcs)) * 100)}%` },
-                { label: 'Pending Pcs', value: totalPendingPcs.toLocaleString('en-IN'), icon: Package, color: '#f59e0b', bg: '#fffbeb', trend: 'With Contractors' },
+                { label: 'With Contractor (Pending)', value: totalPendingPcs.toLocaleString('en-IN'), icon: Package, color: '#f59e0b', bg: '#fffbeb', trend: `${totalGivenPcs.toLocaleString('en-IN')} - ${totalReceivedPcs.toLocaleString('en-IN')}` },
                 { label: 'Payment Due', value: `₹${(totalWagesPending / 1000).toFixed(1)}k`, icon: IndianRupee, color: '#ec4899', bg: '#fdf2f8', trend: 'On Recd Pcs' },
                 { label: 'Contractors', value: contractors.length, icon: Users, color: '#06b6d4', bg: '#ecfeff', trend: 'Active Units' },
               ].map((kpi, i) => {
@@ -1800,7 +1806,12 @@ export default function ProductionPage() {
                               <td className="px-3 py-2.5">
                                 <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded-lg bg-slate-900 text-white">#{lot.lot_no}</span>
                               </td>
-                              <td className="px-3 py-2.5 text-slate-500 whitespace-nowrap">{lot.date}</td>
+                              <td className="px-3 py-2.5 text-slate-500 whitespace-nowrap">
+                                <div>Iss: {lot.date}</div>
+                                {lot.received_date && (
+                                  <div className="text-[10px] text-emerald-600 font-semibold">Rec: {lot.received_date}</div>
+                                )}
+                              </td>
                               <td className="px-3 py-2.5 font-mono font-bold text-indigo-600">{lot.code}</td>
                               <td className="px-3 py-2.5">
                                 <div className="font-bold text-slate-800">{lot.worker_name}</div>
@@ -3132,15 +3143,27 @@ export default function ProductionPage() {
                       Close Lot: Move remaining {remainingAfter} pcs to Rejection
                     </button>
                   )}
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes / Reason (Optional)</label>
-                    <input
-                      value={receiveNoteInput}
-                      onChange={(e) => setReceiveNoteInput(e.target.value)}
-                      placeholder="e.g. 5 pcs missing part / 4 pcs bundle short"
-                      className="w-full px-3 py-2 text-xs rounded-xl border outline-none"
-                      style={{ borderColor: '#e5e7eb' }}
-                    />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">Receive Date</label>
+                      <input
+                        type="date"
+                        value={receiveDateInput}
+                        onChange={(e) => setReceiveDateInput(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes / Reason (Optional)</label>
+                      <input
+                        value={receiveNoteInput}
+                        onChange={(e) => setReceiveNoteInput(e.target.value)}
+                        placeholder="e.g. 5 pcs missing"
+                        className="w-full px-3 py-2 text-xs rounded-xl border outline-none"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
                   </div>
                   {isOver && (
                     <div className="p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
@@ -3218,13 +3241,26 @@ export default function ProductionPage() {
                     style={{ borderColor: '#e5e7eb' }}
                   />
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Mode</label>
-                  <select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="w-full px-3 py-2.5 text-sm rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
-                    <option>NEFT/UPI</option>
-                    <option>Cash</option>
-                    <option>Cheque</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Date</label>
+                    <input
+                      type="date"
+                      value={payDate}
+                      onChange={(e) => setPayDate(e.target.value)}
+                      className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Mode</label>
+                    <select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
+                      <option value="Cash">Cash</option>
+                      <option value="Account">Account</option>
+                      <option value="Transfer">Transfer</option>
+                      <option value="Pakke Se (JGW)">Pakke Se (JGW)</option>
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
@@ -3245,7 +3281,7 @@ export default function ProductionPage() {
                         const res = await fetch('/api/production/workers', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ worker_id: selectedContractorForPay.id, worker_name: selectedContractorForPay.name, amount: Number(payAmount), mode: payMode, notes: payNotes }),
+                          body: JSON.stringify({ worker_id: selectedContractorForPay.id, worker_name: selectedContractorForPay.name, amount: Number(payAmount), mode: payMode, date: payDate, notes: payNotes }),
                         });
                         const json = await res.json();
                         if (json.success) {
@@ -3355,7 +3391,7 @@ export default function ProductionPage() {
                 <button onClick={() => setShowAddLotModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
               </div>
               <form onSubmit={handleAddManualLot} className="p-4 sm:p-5 space-y-4 overflow-y-auto">
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Lot #</label>
                     <input
@@ -3364,6 +3400,17 @@ export default function ProductionPage() {
                       value={newLotNo}
                       onChange={(e) => setNewLotNo(e.target.value)}
                       className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Issue Date</label>
+                    <input
+                      type="date"
+                      required
+                      value={newLotDate}
+                      onChange={(e) => setNewLotDate(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
                       style={{ borderColor: '#e5e7eb' }}
                     />
                   </div>
@@ -3961,13 +4008,26 @@ export default function ProductionPage() {
                     style={{ borderColor: '#e5e7eb' }}
                   />
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Mode</label>
-                  <select value={payFabricMode} onChange={(e) => setPayFabricMode(e.target.value)} className="w-full px-3 py-2.5 text-sm rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
-                    <option>NEFT/UPI</option>
-                    <option>Cash</option>
-                    <option>Cheque</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Date</label>
+                    <input
+                      type="date"
+                      value={payFabricDate}
+                      onChange={(e) => setPayFabricDate(e.target.value)}
+                      className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Mode</label>
+                    <select value={payFabricMode} onChange={(e) => setPayFabricMode(e.target.value)} className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
+                      <option value="Cash">Cash</option>
+                      <option value="Account">Account</option>
+                      <option value="Transfer">Transfer</option>
+                      <option value="Pakke Se (JGW)">Pakke Se (JGW)</option>
+                    </select>
+                  </div>
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
@@ -3993,6 +4053,7 @@ export default function ProductionPage() {
                             fabric_id: payFabricTarget.id,
                             fabric_name: payFabricTarget.fabric_name,
                             supplier: payFabricTarget.supplier || 'Supplier',
+                            date: payFabricDate,
                             amount: Number(payFabricAmount),
                             mode: payFabricMode,
                             notes: payFabricNotes,
