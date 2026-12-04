@@ -132,6 +132,7 @@ const NAV_ITEMS = [
   { id: 'wages', label: 'Contractors', icon: Wallet },
   { id: 'daybook', label: 'Day Book & Parchi', icon: Calendar },
   { id: 'fabric', label: 'Fabric Stock', icon: Layers },
+  { id: 'warehouse', label: 'Warehouse Stock', icon: Package },
   { id: 'products', label: 'Product Master', icon: Shirt },
   { id: 'scanner', label: 'AI Scanner', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -149,7 +150,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'products' | 'analytics' | 'assistant' | 'users'
+    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'assistant' | 'users'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -433,6 +434,25 @@ export default function ProductionPage() {
   const [receiveDateInput, setReceiveDateInput] = useState(new Date().toISOString().slice(0, 10));
   const [receiveNoteInput, setReceiveNoteInput] = useState('');
   const [isSavingReceive, setIsSavingReceive] = useState(false);
+
+  // Edit Lot & Receiving Modal
+  const [editLotTarget, setEditLotTarget] = useState<LotRow | null>(null);
+  const [editLotNo, setEditLotNo] = useState('');
+  const [editLotDate, setEditLotDate] = useState('');
+  const [editLotRecDate, setEditLotRecDate] = useState('');
+  const [editLotContractorId, setEditLotContractorId] = useState('');
+  const [editLotCode, setEditLotCode] = useState('');
+  const [editLotSize, setEditLotSize] = useState('');
+  const [editLotGiven, setEditLotGiven] = useState('');
+  const [editLotRecd, setEditLotRecd] = useState('');
+  const [editLotRej, setEditLotRej] = useState('');
+  const [editLotShort, setEditLotShort] = useState('');
+  const [editLotRate, setEditLotRate] = useState('');
+  const [editLotFabricId, setEditLotFabricId] = useState('');
+  const [editLotFabricMtr, setEditLotFabricMtr] = useState('');
+  const [editLotStatus, setEditLotStatus] = useState<'cutting' | 'stitching' | 'verified' | 'bagged'>('cutting');
+  const [editLotNotes, setEditLotNotes] = useState('');
+  const [isSavingEditLot, setIsSavingEditLot] = useState(false);
 
   // Manual Add Lot Modal
   const [showAddLotModal, setShowAddLotModal] = useState(false);
@@ -870,6 +890,84 @@ export default function ProductionPage() {
     }
   };
 
+  const openEditLot = (lot: LotRow) => {
+    requireActionPassword(`Edit Lot #${lot.lot_no} & Receiving`, () => {
+      setEditLotTarget(lot);
+      setEditLotNo(String(lot.lot_no));
+      setEditLotDate(lot.date || new Date().toISOString().slice(0, 10));
+      setEditLotRecDate(lot.received_date || '');
+      const matchedC = contractors.find(
+        (c) => c.id === lot.worker_id || c.name.toUpperCase() === lot.worker_name?.toUpperCase()
+      );
+      setEditLotContractorId(matchedC?.id || lot.worker_id || '');
+      setEditLotCode(lot.code || '');
+      setEditLotSize(lot.size || '');
+      setEditLotGiven(String(getGiven(lot)));
+      setEditLotRecd(String(getReceived(lot)));
+      setEditLotRej(String(getRejection(lot)));
+      setEditLotShort(String(getShortage(lot)));
+      setEditLotRate(String(lot.stitching_rate ?? 0));
+      setEditLotFabricId(lot.fabric_id || '');
+      setEditLotFabricMtr(String(lot.fabric_consumed_mtr ?? ''));
+      setEditLotStatus((lot.status as any) || 'cutting');
+      setEditLotNotes(lot.closure_note || '');
+    });
+  };
+
+  const handleSaveEditLot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editLotTarget) return;
+    const given = Math.max(1, Number(editLotGiven) || 1);
+    const recd = Math.max(0, Number(editLotRecd) || 0);
+    const rej = Math.max(0, Number(editLotRej) || 0);
+    const short = Math.max(0, Number(editLotShort) || 0);
+    if (recd + rej + short > given) {
+      showToast(`Received + Rejection + Shortage (${recd + rej + short}) cannot exceed Given (${given}).`);
+      return;
+    }
+
+    const contractor = contractors.find((c) => c.id === editLotContractorId);
+    const fabric = fabrics.find((f) => f.id === editLotFabricId);
+    setIsSavingEditLot(true);
+    try {
+      const res = await fetch('/api/production/lots', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          original_lot_no: editLotTarget.lot_no,
+          lot_no: Number(editLotNo) || editLotTarget.lot_no,
+          date: editLotDate,
+          received_date: editLotRecDate,
+          worker_id: contractor?.id || editLotTarget.worker_id,
+          worker_name: contractor?.name || editLotTarget.worker_name,
+          worker_hindi: contractor?.hindi_name || editLotTarget.worker_hindi,
+          code: editLotCode.trim(),
+          size: editLotSize.trim(),
+          given_qty: given,
+          received_qty: recd,
+          rejection_qty: rej,
+          shortage_qty: short,
+          stitching_rate: Number(editLotRate) || 0,
+          fabric_id: editLotFabricId,
+          fabric_name: fabric?.fabric_name || editLotTarget.fabric_name || '',
+          fabric_consumed_mtr: Number(editLotFabricMtr) || 0,
+          status: editLotStatus,
+          closure_note: editLotNotes.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setEditLotTarget(null);
+        showToast(`Updated Lot #${editLotNo} successfully!`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Failed to update lot');
+      }
+    } finally {
+      setIsSavingEditLot(false);
+    }
+  };
+
   const DESIGN_PRESETS = useMemo(() => {
     return customProducts.map((p) => ({
       code: p.code,
@@ -1180,6 +1278,7 @@ export default function ProductionPage() {
     wages: { title: 'Contractors & Payments', subtitle: `${contractors.length} contractors · ₹${totalWagesPending.toLocaleString('en-IN')} payment due` },
     daybook: { title: 'Daily Day Book & Payment History', subtitle: `${payments.length} payments · ${lots.length} lots · Printable Payment Parchi` },
     fabric: { title: 'Fabric Stock & Lot Consumption', subtitle: `${fabrics.reduce((s, f) => s + f.remaining_mtr, 0).toLocaleString('en-IN')} mtr available in stock` },
+    warehouse: { title: 'Warehouse Ready Stock', subtitle: `${totalReceivedPcs.toLocaleString('en-IN')} ready pcs received from contractors` },
     products: { title: 'Product Master (Self-Service Catalog)', subtitle: `${customProducts.length} products · Manage rates, GSM, sizes & photos` },
     analytics: { title: 'Contractor Analytics', subtitle: 'Pending pieces & output breakdown across contractors' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
@@ -1865,6 +1964,15 @@ export default function ProductionPage() {
                                     </button>
                                   ) : (
                                     <span className="text-[10px] text-emerald-600 font-bold">Done</span>
+                                  )}
+                                  {canEdit && (
+                                    <button
+                                      onClick={() => openEditLot(lot)}
+                                      title="Edit Lot / Receiving / Fabric"
+                                      className="p-1 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                                    >
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                    </button>
                                   )}
                                   {canDelete && (
                                     <button
@@ -2601,6 +2709,167 @@ export default function ProductionPage() {
           )}
 
           {/* ══════════════════════════════════════════════════════════════════
+              VIEW: WAREHOUSE READY STOCK
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'warehouse' && (() => {
+            const readyLots = lots.filter((l) => getReceived(l) > 0);
+            const packedPcs = readyLots.filter((l) => l.status === 'bagged').reduce((s, l) => s + getReceived(l), 0);
+            const checkingPcs = Math.max(0, totalReceivedPcs - packedPcs);
+            const styleMap: Record<string, { code: string; sizes: Set<string>; received: number; packed: number; checking: number; rejection: number; lotsCount: number; lastRecDate: string }> = {};
+            readyLots.forEach((l) => {
+              const k = (l.code || 'GENERAL').toUpperCase();
+              if (!styleMap[k]) {
+                styleMap[k] = { code: k, sizes: new Set(), received: 0, packed: 0, checking: 0, rejection: 0, lotsCount: 0, lastRecDate: '' };
+              }
+              const recd = getReceived(l);
+              styleMap[k].sizes.add(l.size || 'MIX');
+              styleMap[k].received += recd;
+              if (l.status === 'bagged') styleMap[k].packed += recd;
+              else styleMap[k].checking += recd;
+              styleMap[k].rejection += getRejection(l);
+              styleMap[k].lotsCount += 1;
+              const d = l.received_date || l.date || '';
+              if (d && d > styleMap[k].lastRecDate) styleMap[k].lastRecDate = d;
+            });
+            const styleRows = Object.values(styleMap).sort((a, b) => b.received - a.received);
+
+            return (
+              <div className="px-3 sm:px-6 pb-8 pt-4 space-y-5">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Total Ready in Warehouse', value: `${totalReceivedPcs.toLocaleString('en-IN')} pcs`, color: '#10b981', bg: '#f0fdf4' },
+                    { label: 'Packed / Dispatch Ready', value: `${packedPcs.toLocaleString('en-IN')} pcs`, color: '#6366f1', bg: '#eef2ff' },
+                    { label: 'In Checking / Finishing', value: `${checkingPcs.toLocaleString('en-IN')} pcs`, color: '#f59e0b', bg: '#fffbeb' },
+                    { label: 'Active Design Styles', value: `${styleRows.length}`, color: '#8b5cf6', bg: '#f5f3ff' },
+                  ].map((k, idx) => (
+                    <div key={idx} className="rounded-2xl bg-white border p-4" style={{ borderColor: '#e5e7eb' }}>
+                      <div className="text-[11px] font-semibold text-slate-500">{k.label}</div>
+                      <div className="text-xl font-black mt-1" style={{ color: k.color }}>{k.value}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Style-Wise Warehouse Summary */}
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-2 bg-slate-50" style={{ borderColor: '#f3f4f6' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Warehouse Stock by Design Style</div>
+                      <div className="text-xs text-slate-400">Ready garments received from contractors &amp; stored in warehouse</div>
+                    </div>
+                    <button
+                      onClick={() =>
+                        downloadCsv(
+                          `warehouse-stock-${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Design Code', 'Sizes', 'Lots', 'Total Ready Pcs', 'Packed Pcs', 'In Checking Pcs', 'Rejection Pcs', 'Last Received'],
+                          styleRows.map((r) => [r.code, Array.from(r.sizes).join(' / '), r.lotsCount, r.received, r.packed, r.checking, r.rejection, r.lastRecDate || '-'])
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export CSV
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Design Code', 'Sizes', 'Lots', 'Total Ready', 'Packed', 'In Checking', 'Rejection', 'Last Recd Date'].map((h) => (
+                            <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {styleRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
+                              No garments received in warehouse yet. Receive lots from contractors to see warehouse stock here.
+                            </td>
+                          </tr>
+                        ) : (
+                          styleRows.map((r) => (
+                            <tr key={r.code} className="hover:bg-slate-50">
+                              <td className="px-4 py-3 font-mono font-bold text-indigo-600">{r.code}</td>
+                              <td className="px-4 py-3 text-slate-600">{Array.from(r.sizes).join(', ')}</td>
+                              <td className="px-4 py-3 font-semibold text-slate-700">{r.lotsCount}</td>
+                              <td className="px-4 py-3 font-black text-emerald-600">{r.received.toLocaleString('en-IN')} pcs</td>
+                              <td className="px-4 py-3 font-bold text-indigo-600">{r.packed.toLocaleString('en-IN')} pcs</td>
+                              <td className="px-4 py-3 font-bold text-amber-600">{r.checking.toLocaleString('en-IN')} pcs</td>
+                              <td className="px-4 py-3 text-rose-500 font-semibold">{r.rejection}</td>
+                              <td className="px-4 py-3 text-slate-500">{r.lastRecDate || '—'}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Lot-Wise Warehouse Ready Register */}
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b bg-slate-50" style={{ borderColor: '#f3f4f6' }}>
+                    <div className="text-sm font-bold text-slate-900">Lot-Wise Ready Stock Register</div>
+                    <div className="text-xs text-slate-400">Mark received lots as Packed when ready for dispatch</div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Lot #', 'Receive Date', 'Design Code', 'Size', 'Contractor', 'Ready Pcs', 'Stage', 'Action'].map((h) => (
+                            <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {readyLots.map((lot) => {
+                          const st = STATUS_CONFIG[lot.status || 'stitching'];
+                          return (
+                            <tr key={lot.lot_no} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5 font-mono font-bold text-slate-900">#{lot.lot_no}</td>
+                              <td className="px-4 py-2.5 text-slate-500">{lot.received_date || lot.date}</td>
+                              <td className="px-4 py-2.5 font-mono font-bold text-indigo-600">{lot.code}</td>
+                              <td className="px-4 py-2.5 text-slate-600">{lot.size}</td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-800">{lot.worker_name}</td>
+                              <td className="px-4 py-2.5 font-black text-emerald-600">{getReceived(lot).toLocaleString('en-IN')} pcs</td>
+                              <td className="px-4 py-2.5">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${st.bg} ${st.color}`}>
+                                  {st.label}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5">
+                                {lot.status !== 'bagged' ? (
+                                  <button
+                                    onClick={async () => {
+                                      const res = await fetch('/api/production/lots', {
+                                        method: 'PUT',
+                                        headers: { 'Content-Type': 'application/json' },
+                                        body: JSON.stringify({ original_lot_no: lot.lot_no, status: 'bagged' }),
+                                      });
+                                      if ((await res.json()).success) {
+                                        showToast(`Lot #${lot.lot_no} marked as Packed in Warehouse!`);
+                                        await fetchData();
+                                      }
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                                  >
+                                    Mark Packed
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-emerald-600">Packed ✓</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* ══════════════════════════════════════════════════════════════════
               VIEW: SELF-SERVICE PRODUCT MASTER
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'products' && (
@@ -3186,6 +3455,123 @@ export default function ProductionPage() {
             </div>
           );
         })()}
+
+        {/* Edit Lot & Receiving Modal */}
+        {editLotTarget && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-lg rounded-2xl border overflow-hidden bg-white shadow-2xl max-h-[90vh] flex flex-col" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between flex-shrink-0" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Edit Lot #{editLotTarget.lot_no} &amp; Receiving</div>
+                  <div className="text-[11px] text-indigo-300">Fix wrong fabric, contractor, given/received pcs, or dates</div>
+                </div>
+                <button onClick={() => setEditLotTarget(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <form onSubmit={handleSaveEditLot} className="p-5 space-y-3.5 overflow-y-auto text-xs">
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Lot #</label>
+                    <input type="number" required value={editLotNo} onChange={(e) => setEditLotNo(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Issue Date</label>
+                    <input type="date" value={editLotDate} onChange={(e) => setEditLotDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold" />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Receive Date</label>
+                    <input type="date" value={editLotRecDate} onChange={(e) => setEditLotRecDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Contractor</label>
+                    <select value={editLotContractorId} onChange={(e) => setEditLotContractorId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                      {contractors.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Design Code</label>
+                    <input value={editLotCode} onChange={(e) => setEditLotCode(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Size</label>
+                    <input value={editLotSize} onChange={(e) => setEditLotSize(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Rate (₹/pc)</label>
+                    <input type="number" step="0.5" value={editLotRate} onChange={(e) => setEditLotRate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Stage</label>
+                    <select value={editLotStatus} onChange={(e) => setEditLotStatus(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                      <option value="cutting">Issued</option>
+                      <option value="stitching">Partial Recd</option>
+                      <option value="verified">Full Recd</option>
+                      <option value="bagged">Packed</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2.5">
+                  <div>
+                    <label className="font-bold text-slate-700 mb-1 block">Given</label>
+                    <input type="number" min={1} value={editLotGiven} onChange={(e) => setEditLotGiven(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold" />
+                  </div>
+                  <div>
+                    <label className="font-bold text-emerald-700 mb-1 block">Received</label>
+                    <input type="number" min={0} value={editLotRecd} onChange={(e) => setEditLotRecd(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold" />
+                  </div>
+                  <div>
+                    <label className="font-bold text-rose-600 mb-1 block">Rejection</label>
+                    <input type="number" min={0} value={editLotRej} onChange={(e) => setEditLotRej(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold" />
+                  </div>
+                  <div>
+                    <label className="font-bold text-amber-600 mb-1 block">Shortage</label>
+                    <input type="number" min={0} value={editLotShort} onChange={(e) => setEditLotShort(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 font-bold" />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="col-span-2">
+                    <label className="font-semibold text-slate-700 mb-1 block">Fabric Used</label>
+                    <select value={editLotFabricId} onChange={(e) => setEditLotFabricId(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white">
+                      <option value="">— No Fabric Linked —</option>
+                      {fabrics.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.fabric_name} ({f.remaining_mtr} mtr left)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Meters Used</label>
+                    <input type="number" step="0.1" min={0} value={editLotFabricMtr} onChange={(e) => setEditLotFabricMtr(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Notes</label>
+                  <input value={editLotNotes} onChange={(e) => setEditLotNotes(e.target.value)} placeholder="Optional correction note…" className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setEditLotTarget(null)} className="flex-1 py-2.5 rounded-xl border border-slate-200 font-semibold text-slate-600">
+                    Cancel
+                  </button>
+                  <button type="submit" disabled={isSavingEditLot} className="flex-1 py-2.5 rounded-xl text-white font-bold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50">
+                    {isSavingEditLot ? 'Saving…' : 'Save Lot Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* Pay Contractor Modal */}
         {showPayModal && selectedContractorForPay && (

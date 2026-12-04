@@ -133,6 +133,118 @@ export async function PATCH(req: Request) {
   }
 }
 
+export async function PUT(req: Request) {
+  try {
+    const body = await req.json();
+    const {
+      original_lot_no,
+      lot_no,
+      date,
+      received_date,
+      worker_id,
+      worker_name,
+      worker_hindi,
+      code,
+      size,
+      given_qty,
+      received_qty,
+      rejection_qty,
+      shortage_qty,
+      stitching_rate,
+      status,
+      closure_note,
+      fabric_id,
+      fabric_name,
+      fabric_consumed_mtr,
+    } = body;
+
+    const lots = await readStore<any[]>(KEY, FILE, []);
+    const lookupNo = original_lot_no ?? lot_no;
+    const idx = lots.findIndex((l: any) => Number(l.lot_no) === Number(lookupNo));
+    if (idx === -1) {
+      return NextResponse.json({ success: false, error: `Lot #${lookupNo} not found` }, { status: 404 });
+    }
+
+    const oldLot = lots[idx];
+    const given = Math.max(1, Number(given_qty ?? oldLot.given_qty ?? oldLot.pieces) || 1);
+    const recd = Math.max(0, Number(received_qty ?? 0) || 0);
+    const rej = Math.max(0, Number(rejection_qty ?? 0) || 0);
+    const short = Math.max(0, Number(shortage_qty ?? 0) || 0);
+
+    if (recd + rej + short > given) {
+      return NextResponse.json(
+        { success: false, error: `Received + Rejection + Shortage (${recd + rej + short}) cannot exceed Given Qty (${given}).` },
+        { status: 400 }
+      );
+    }
+
+    // Validate fabric stock if fabric_id or fabric_consumed_mtr changed
+    const oldFabId = oldLot.fabric_id || '';
+    const oldFabMtr = Number(oldLot.fabric_consumed_mtr) || 0;
+    const newFabId = fabric_id ?? oldFabId;
+    const newFabMtr = Number(fabric_consumed_mtr ?? oldFabMtr) || 0;
+
+    if ((oldFabId !== newFabId || Math.abs(oldFabMtr - newFabMtr) > 0.001) && newFabId && newFabMtr > 0) {
+      const fabrics = await readStore<any[]>('jobwork:fabric', 'fabric.json', []);
+      const fab = fabrics.find((f: any) => f.id === newFabId);
+      if (fab) {
+        const otherConsumed = lots
+          .filter((l: any, i: number) => i !== idx && l.fabric_id === newFabId)
+          .reduce((s: number, l: any) => s + (Number(l.fabric_consumed_mtr) || 0), 0);
+        const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - otherConsumed);
+        if (newFabMtr > remaining) {
+          return NextResponse.json(
+            { success: false, error: `Insufficient fabric stock! Only ${remaining} ${fab.unit || 'mtr'} left in ${fab.fabric_name}.` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    const rate = Math.max(0, Number(stitching_rate ?? oldLot.stitching_rate) || 0);
+    const totalAccounted = recd + rej + short;
+    const autoStatus =
+      status === 'bagged'
+        ? 'bagged'
+        : totalAccounted >= given
+          ? 'verified'
+          : recd > 0
+            ? 'stitching'
+            : 'cutting';
+
+    const updatedLot = {
+      ...oldLot,
+      lot_no: Number(lot_no ?? oldLot.lot_no),
+      challan_no: Number(lot_no ?? oldLot.challan_no ?? oldLot.lot_no),
+      date: date ?? oldLot.date,
+      received_date: recd > 0 ? (received_date || oldLot.received_date || new Date().toISOString().slice(0, 10)) : (received_date || ''),
+      worker_id: worker_id ?? oldLot.worker_id,
+      worker_name: worker_name ?? oldLot.worker_name,
+      worker_hindi: worker_hindi ?? oldLot.worker_hindi,
+      code: code ?? oldLot.code,
+      size: size ?? oldLot.size,
+      given_qty: given,
+      pieces: given,
+      received_qty: recd,
+      rejection_qty: rej,
+      shortage_qty: short,
+      stitching_rate: rate,
+      wage_earned: recd * rate,
+      status: autoStatus,
+      closure_note: closure_note ?? oldLot.closure_note,
+      fabric_id: newFabId,
+      fabric_name: fabric_name ?? oldLot.fabric_name,
+      fabric_consumed_mtr: newFabMtr,
+    };
+
+    lots[idx] = updatedLot;
+    await writeStore(KEY, FILE, lots);
+    return NextResponse.json({ success: true, lot: updatedLot });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
