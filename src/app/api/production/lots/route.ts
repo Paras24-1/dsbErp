@@ -110,6 +110,12 @@ export async function PATCH(req: Request) {
     }
 
     const lot = lots[idx];
+    if (lot.status === 'cut_only' || (!lot.worker_id && String(lot.worker_name || '').toUpperCase().includes('UNASSIGNED'))) {
+      return NextResponse.json(
+        { success: false, error: `Lot #${lot_no} is Cut Only. Please assign a Job-Worker first before receiving.` },
+        { status: 400 }
+      );
+    }
     const given = Number(lot.given_qty ?? lot.pieces) || 0;
     const currentReceived = Number(lot.received_qty ?? 0) || 0;
     const currentRejection = Number(lot.rejection_qty ?? 0) || 0;
@@ -239,14 +245,17 @@ export async function PUT(req: Request) {
 
     const rate = Math.max(0, Number(stitching_rate ?? oldLot.stitching_rate) || 0);
     const totalAccounted = recd + rej + short;
+    const nextWorkerId = worker_id !== undefined ? worker_id : oldLot.worker_id;
     const autoStatus =
-      status === 'bagged'
-        ? 'bagged'
-        : totalAccounted >= given
-          ? 'verified'
-          : recd > 0
-            ? 'stitching'
-            : 'cutting';
+      status === 'cut_only' || !nextWorkerId
+        ? 'cut_only'
+        : status === 'bagged'
+          ? 'bagged'
+          : totalAccounted >= given
+            ? 'verified'
+            : recd > 0
+              ? 'stitching'
+              : 'cutting';
 
     const updatedLot = {
       ...oldLot,

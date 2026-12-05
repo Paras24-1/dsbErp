@@ -37,7 +37,7 @@ interface LotRow {
   challan_no: number;
   stitching_rate: number;
   wage_earned: number;
-  status?: 'cutting' | 'stitching' | 'verified' | 'bagged';
+  status?: 'cut_only' | 'cutting' | 'stitching' | 'verified' | 'bagged';
   split_part?: string | null;
   is_split?: boolean;
   fabric_id?: string;
@@ -165,6 +165,7 @@ const NAV_ITEMS = [
 ];
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; dot: string }> = {
+  cut_only: { label: 'Cut Only (Unassigned)', color: 'text-slate-700', bg: 'bg-slate-100 border border-slate-300', dot: 'bg-slate-500' },
   cutting: { label: 'Issued', color: 'text-amber-600', bg: 'bg-amber-50 border border-amber-200', dot: 'bg-amber-400' },
   stitching: { label: 'Partial Recd', color: 'text-violet-600', bg: 'bg-violet-50 border border-violet-200', dot: 'bg-violet-400' },
   verified: { label: 'Full Recd', color: 'text-indigo-600', bg: 'bg-indigo-50 border border-indigo-200', dot: 'bg-indigo-400' },
@@ -452,8 +453,15 @@ export default function ProductionPage() {
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'PENDING' | 'PARTIAL' | 'COMPLETE' | 'UNIT-A' | 'UNIT-B' | 'UNIT-C'>('ALL');
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'CUT ONLY' | 'PENDING' | 'PARTIAL' | 'COMPLETE' | 'UNIT-A' | 'UNIT-B' | 'UNIT-C'>('ALL');
   const [groupBy, setGroupBy] = useState<'none' | 'worker' | 'master' | 'factory' | 'status'>('none');
+
+  // Assign Job-Worker to Cut-Only Lot Modal
+  const [assignModalLot, setAssignModalLot] = useState<LotRow | null>(null);
+  const [assignContractorId, setAssignContractorId] = useState('');
+  const [assignDate, setAssignDate] = useState(new Date().toISOString().slice(0, 10));
+  const [assignRate, setAssignRate] = useState('');
+  const [isSavingAssign, setIsSavingAssign] = useState(false);
 
   // Scanner
   const [registerImage, setRegisterImage] = useState<string>('');
@@ -1238,11 +1246,51 @@ export default function ProductionPage() {
     setReceiveNoteInput('');
   };
 
-  const handleAddManualLot = async (e?: React.FormEvent | React.MouseEvent) => {
-    if (e && 'preventDefault' in e) e.preventDefault();
-    const contractor = contractors.find((c) => c.id === newLotContractorId) || contractors[0];
+  const isCutOnlyLot = (l: LotRow) =>
+    l.status === 'cut_only' || (!l.worker_id && (!l.worker_name || l.worker_name.toUpperCase().includes('UNASSIGNED')));
+
+  const handleAssignJobWorker = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assignModalLot) return;
+    const contractor = contractors.find((c) => c.id === assignContractorId) || contractors[0];
     if (!contractor) {
       showToast('Please add a contractor first!');
+      return;
+    }
+    setIsSavingAssign(true);
+    try {
+      const res = await fetch('/api/production/lots', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          original_lot_no: assignModalLot.lot_no,
+          date: assignDate || assignModalLot.date,
+          worker_id: contractor.id,
+          worker_name: contractor.name,
+          worker_hindi: contractor.hindi_name || '',
+          stitching_rate: Number(assignRate) || assignModalLot.stitching_rate || 0,
+          status: 'cutting',
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setAssignModalLot(null);
+        showToast(`Lot #${assignModalLot.lot_no} assigned to ${contractor.name}!`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Failed to assign job-worker');
+      }
+    } finally {
+      setIsSavingAssign(false);
+    }
+  };
+
+  const handleAddManualLot = async (e?: React.FormEvent | React.MouseEvent) => {
+    if (e && 'preventDefault' in e) e.preventDefault();
+    const isCutOnly = newLotContractorId === '__CUT_ONLY__' || (!newLotContractorId && contractors.length === 0);
+    const contractor = isCutOnly ? null : (contractors.find((c) => c.id === newLotContractorId) || contractors[0] || null);
+    if (!isCutOnly && !contractor) {
+      showToast('Select a contractor or choose "Cut Only (Not Assigned Yet)"');
       return;
     }
     const given = Math.max(1, Number(newLotGiven) || 0);
@@ -1282,13 +1330,13 @@ export default function ProductionPage() {
         received_qty: 0,
         pieces: given,
         colour: newLotColour.trim() || 'MIX',
-        worker_id: contractor.id,
-        worker_name: contractor.name,
-        worker_hindi: contractor.hindi_name || '',
+        worker_id: contractor ? contractor.id : '',
+        worker_name: contractor ? contractor.name : 'UNASSIGNED (Cut Only)',
+        worker_hindi: contractor ? (contractor.hindi_name || '') : 'Pending Assignment',
         challan_no: lotNum,
         stitching_rate: rate,
         wage_earned: 0,
-        status: 'cutting',
+        status: isCutOnly ? 'cut_only' : 'cutting',
         ...(selectedFabric && consumedMtr > 0
           ? {
               fabric_id: selectedFabric.id,
@@ -1394,7 +1442,8 @@ export default function ProductionPage() {
       const pending = getPending(l);
       const recd = getReceived(l);
       let matchesFilter = true;
-      if (activeFilter === 'PENDING') matchesFilter = pending > 0;
+      if (activeFilter === 'CUT ONLY') matchesFilter = isCutOnlyLot(l);
+      else if (activeFilter === 'PENDING') matchesFilter = pending > 0;
       else if (activeFilter === 'PARTIAL') matchesFilter = recd > 0 && pending > 0;
       else if (activeFilter === 'COMPLETE') matchesFilter = pending === 0;
       else if (activeFilter === 'UNIT-A') matchesFilter = l.factory === 'UNIT-A';
@@ -1749,6 +1798,34 @@ export default function ProductionPage() {
                 })}
               </div>
 
+              {/* Cut-Only Unassigned Lots Banner */}
+              {lots.some(isCutOnlyLot) && (
+                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
+                      <Scissors className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-amber-950">
+                        {lots.filter(isCutOnlyLot).length} Cut Lot(s) Pending Job-Worker Assignment ({lots.filter(isCutOnlyLot).reduce((s, l) => s + getGiven(l), 0).toLocaleString('en-IN')} pcs)
+                      </div>
+                      <div className="text-xs text-amber-800">
+                        These lots are cut &amp; deducted from fabric stock, waiting to be assigned to a job-worker.
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setActiveFilter('CUT ONLY');
+                      setActiveView('list');
+                    }}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-amber-600 hover:bg-amber-700"
+                  >
+                    View &amp; Assign Job-Worker →
+                  </button>
+                </div>
+              )}
+
               {/* Pending Receiving Table */}
               <div className="rounded-2xl border overflow-hidden" style={{ background: '#fff', borderColor: '#e5e7eb' }}>
                 <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: '#f3f4f6' }}>
@@ -1932,7 +2009,7 @@ export default function ProductionPage() {
                   />
                 </div>
                 <div className="flex gap-1.5 flex-wrap">
-                  {(['ALL', 'PENDING', 'PARTIAL', 'COMPLETE', 'UNIT-A', 'UNIT-B', 'UNIT-C'] as const).map((f) => (
+                  {(['ALL', 'CUT ONLY', 'PENDING', 'PARTIAL', 'COMPLETE', 'UNIT-A', 'UNIT-B', 'UNIT-C'] as const).map((f) => (
                     <button
                       key={f}
                       onClick={() => setActiveFilter(f)}
@@ -2104,7 +2181,19 @@ export default function ProductionPage() {
                               </td>
                               <td className="px-3 py-2.5">
                                 <div className="flex items-center gap-1.5">
-                                  {pending > 0 ? (
+                                  {isCutOnlyLot(lot) ? (
+                                    <button
+                                      onClick={() => {
+                                        setAssignModalLot(lot);
+                                        setAssignContractorId(contractors[0]?.id || '');
+                                        setAssignDate(new Date().toISOString().slice(0, 10));
+                                        setAssignRate(String(lot.stitching_rate || 0));
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-amber-600 hover:bg-amber-700 whitespace-nowrap"
+                                    >
+                                      <Users className="w-3 h-3" /> Assign Worker
+                                    </button>
+                                  ) : pending > 0 ? (
                                     <button
                                       onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white"
@@ -2162,8 +2251,9 @@ export default function ProductionPage() {
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'kanban' && (
             <div className="px-6 pb-8 pt-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                 {[
+                  { key: 'cut_only', label: 'Cut Only (Unassigned)', color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' },
                   { key: 'cutting', label: 'Issued (0 Recd)', color: '#f59e0b', bg: '#fffbeb', border: '#fde68a' },
                   { key: 'stitching', label: 'Partial Received', color: '#8b5cf6', bg: '#f5f3ff', border: '#ddd6fe' },
                   { key: 'verified', label: 'Full Received', color: '#6366f1', bg: '#eef2ff', border: '#c7d2fe' },
@@ -4093,28 +4183,19 @@ export default function ProductionPage() {
                   </div>
                   <div className="col-span-2">
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Job-Work Contractor</label>
-                    {contractors.length === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => { setShowAddLotModal(false); setShowAddContractorModal(true); }}
-                        className="w-full px-3 py-2 text-xs font-bold rounded-xl border border-amber-300 bg-amber-50 text-amber-800 text-left"
-                      >
-                        No contractors yet — click to + Add Contractor first
-                      </button>
-                    ) : (
-                      <select
-                        value={newLotContractorId}
-                        onChange={(e) => setNewLotContractorId(e.target.value)}
-                        className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
-                        style={{ borderColor: '#e5e7eb' }}
-                      >
-                        {contractors.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({c.hindi_name})
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <select
+                      value={newLotContractorId}
+                      onChange={(e) => setNewLotContractorId(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-indigo-200"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      <option value="__CUT_ONLY__">— Cut Only (Not Assigned to Job-Worker Yet) —</option>
+                      {contractors.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.hindi_name})
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -4710,6 +4791,62 @@ export default function ProductionPage() {
             </div>
           </div>
         )}
+        {/* Assign Job-Worker to Cut-Only Lot Modal */}
+        {assignModalLot && (
+          <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Assign Job-Worker — Lot #{assignModalLot.lot_no}</div>
+                  <div className="text-[11px] text-amber-300">{assignModalLot.code} · {getGiven(assignModalLot)} pcs</div>
+                </div>
+                <button onClick={() => setAssignModalLot(null)}><X className="w-4 h-4 text-slate-400" /></button>
+              </div>
+              <form onSubmit={handleAssignJobWorker} className="p-5 space-y-3.5 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Select Job-Work Contractor</label>
+                  {contractors.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => { setAssignModalLot(null); setShowAddContractorModal(true); }}
+                      className="w-full px-3 py-2 font-bold rounded-xl border border-amber-300 bg-amber-50 text-amber-800 text-left"
+                    >
+                      No contractors yet — click to + Add Contractor
+                    </button>
+                  ) : (
+                    <select
+                      required
+                      value={assignContractorId}
+                      onChange={(e) => setAssignContractorId(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 font-semibold"
+                    >
+                      {contractors.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name} ({c.hindi_name})</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Issue Date</label>
+                    <input type="date" value={assignDate} onChange={(e) => setAssignDate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold" />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Rate (₹/pc)</label>
+                    <input type="number" step="0.5" value={assignRate} onChange={(e) => setAssignRate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+                  </div>
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setAssignModalLot(null)} className="flex-1 py-2.5 rounded-xl border border-slate-200 font-semibold text-slate-600">Cancel</button>
+                  <button type="submit" disabled={isSavingAssign || contractors.length === 0} className="flex-1 py-2.5 rounded-xl text-white font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-60">
+                    {isSavingAssign ? 'Assigning…' : 'Assign & Issue Lot'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
         {/* Pay Fabric Supplier & GR (Goods Return) Modal */}
         {payFabricTarget && (
           <div className="fixed inset-0 z-[230] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
