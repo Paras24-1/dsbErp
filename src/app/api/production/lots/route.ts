@@ -19,6 +19,25 @@ export async function POST(req: Request) {
     const existing = await readStore<any[]>(KEY, FILE, []);
 
     if (Array.isArray(body.lots)) {
+      const existingNos = new Set(existing.map((l: any) => Number(l.lot_no)));
+      const dupes: number[] = [];
+      const seenInBatch = new Set<number>();
+      for (const l of body.lots) {
+        const no = Number(l.lot_no);
+        if (existingNos.has(no) || seenInBatch.has(no)) {
+          dupes.push(no);
+        }
+        seenInBatch.add(no);
+      }
+      if (dupes.length > 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Duplicate Lot # not allowed (${dupes.map((d) => `#${d}`).join(', ')} already used).`,
+          },
+          { status: 409 }
+        );
+      }
       const normalized = body.lots.map((l: any) => ({
         ...l,
         given_qty: Number(l.given_qty ?? l.pieces) || 0,
@@ -33,6 +52,16 @@ export async function POST(req: Request) {
         given_qty: Number(body.given_qty ?? body.pieces) || 0,
         received_qty: Number(body.received_qty ?? 0) || 0,
       };
+
+      if (existing.some((l: any) => Number(l.lot_no) === Number(single.lot_no))) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Lot #${single.lot_no} already exists! A used lot number cannot be reused.`,
+          },
+          { status: 409 }
+        );
+      }
 
       // Validate fabric stock if fabric_id & fabric_consumed_mtr are provided
       if (single.fabric_id && Number(single.fabric_consumed_mtr) > 0) {
@@ -166,6 +195,13 @@ export async function PUT(req: Request) {
     }
 
     const oldLot = lots[idx];
+    const nextLotNo = Number(lot_no ?? oldLot.lot_no);
+    if (nextLotNo !== Number(oldLot.lot_no) && lots.some((l: any, i: number) => i !== idx && Number(l.lot_no) === nextLotNo)) {
+      return NextResponse.json(
+        { success: false, error: `Lot #${nextLotNo} is already in use by another lot!` },
+        { status: 409 }
+      );
+    }
     const given = Math.max(1, Number(given_qty ?? oldLot.given_qty ?? oldLot.pieces) || 1);
     const recd = Math.max(0, Number(received_qty ?? 0) || 0);
     const rej = Math.max(0, Number(rejection_qty ?? 0) || 0);

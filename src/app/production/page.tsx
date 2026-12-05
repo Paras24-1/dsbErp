@@ -50,16 +50,40 @@ interface FabricBatch {
   date: string;
   fabric_name: string;
   supplier: string;
+  supplier_id?: string;
   unit?: 'mtr' | 'kg' | 'yards';
   purchased_mtr: number;
+  gr_qty?: number;
+  gr_amount?: number;
+  net_purchased_mtr?: number;
   consumed_mtr: number;
   remaining_mtr: number;
   rate_per_mtr: number;
+  gross_cost?: number;
   total_cost: number;
   paid_amount?: number;
   balance_due?: number;
   notes: string;
   lots_used?: Array<{ lot_no: number; contractor: string; mtr: number; date: string }>;
+}
+
+interface FabricVendor {
+  id: string;
+  name: string;
+  phone?: string;
+  location?: string;
+}
+
+interface FabricGrItem {
+  id: string;
+  date: string;
+  fabric_id: string;
+  fabric_name: string;
+  supplier: string;
+  gr_qty: number;
+  unit: string;
+  gr_amount: number;
+  notes: string;
 }
 
 interface FabricPaymentItem {
@@ -360,6 +384,8 @@ export default function ProductionPage() {
   const [customProducts, setCustomProducts] = useState<CustomProduct[]>([]);
   const [fabrics, setFabrics] = useState<FabricBatch[]>([]);
   const [fabricPayments, setFabricPayments] = useState<FabricPaymentItem[]>([]);
+  const [fabricVendors, setFabricVendors] = useState<FabricVendor[]>([]);
+  const [fabricGrs, setFabricGrs] = useState<FabricGrItem[]>([]);
   const [erpUsers, setErpUsers] = useState<ErpUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
@@ -378,6 +404,19 @@ export default function ProductionPage() {
   const [payFabricDate, setPayFabricDate] = useState(new Date().toISOString().slice(0, 10));
   const [payFabricNotes, setPayFabricNotes] = useState('');
   const [isSavingFabricPay, setIsSavingFabricPay] = useState(false);
+  const [fabPayModalTab, setFabPayModalTab] = useState<'pay' | 'gr'>('pay');
+  const [grQtyInput, setGrQtyInput] = useState('');
+  const [grDateInput, setGrDateInput] = useState(new Date().toISOString().slice(0, 10));
+  const [grNotesInput, setGrNotesInput] = useState('');
+  const [isSavingGr, setIsSavingGr] = useState(false);
+
+  // Add Fabric Vendor Modal & Inline Quick Add
+  const [showAddFabVendorModal, setShowAddFabVendorModal] = useState(false);
+  const [newFabVendorName, setNewFabVendorName] = useState('');
+  const [newFabVendorPhone, setNewFabVendorPhone] = useState('');
+  const [newFabVendorLocation, setNewFabVendorLocation] = useState('');
+  const [isSavingFabVendor, setIsSavingFabVendor] = useState(false);
+  const [inlineNewVendor, setInlineNewVendor] = useState(false);
 
   // Users Management Modal
   const [showUserModal, setShowUserModal] = useState(false);
@@ -530,6 +569,8 @@ export default function ProductionPage() {
       if (fabRes.success) {
         setFabrics(fabRes.fabrics || []);
         setFabricPayments(fabRes.fabricPayments || []);
+        setFabricVendors(fabRes.fabricVendors || []);
+        setFabricGrs(fabRes.fabricGrs || []);
       }
     } catch (err) {
       console.error('Fetch error:', err);
@@ -679,6 +720,79 @@ export default function ProductionPage() {
     });
   };
 
+  const handleAddFabVendor = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const nm = newFabVendorName.trim();
+    if (!nm) {
+      showToast('Enter fabric vendor name');
+      return;
+    }
+    setIsSavingFabVendor(true);
+    try {
+      const res = await fetch('/api/production/fabric', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_vendor',
+          name: nm,
+          phone: newFabVendorPhone.trim(),
+          location: newFabVendorLocation.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setFabSupplier(json.vendor.name);
+        setShowAddFabVendorModal(false);
+        setInlineNewVendor(false);
+        setNewFabVendorName('');
+        setNewFabVendorPhone('');
+        setNewFabVendorLocation('');
+        showToast(`Saved Fabric Vendor: ${json.vendor.name}`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not save vendor');
+      }
+    } finally {
+      setIsSavingFabVendor(false);
+    }
+  };
+
+  const handleSaveGr = async () => {
+    if (!payFabricTarget) return;
+    const qty = Math.max(0, Number(grQtyInput) || 0);
+    if (qty <= 0) {
+      showToast('Enter GR (Goods Return) quantity greater than 0');
+      return;
+    }
+    setIsSavingGr(true);
+    try {
+      const res = await fetch('/api/production/fabric', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'gr_fabric',
+          fabric_id: payFabricTarget.id,
+          supplier: payFabricTarget.supplier || 'Supplier',
+          gr_qty: qty,
+          date: grDateInput,
+          notes: grNotesInput.trim() || `GR (${qty} ${payFabricTarget.unit || 'mtr'} returned)`,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setPayFabricTarget(null);
+        setGrQtyInput('');
+        setGrNotesInput('');
+        showToast(`GR Recorded: ${qty} ${payFabricTarget.unit || 'mtr'} returned for ${payFabricTarget.fabric_name}`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Failed to record GR');
+      }
+    } finally {
+      setIsSavingGr(false);
+    }
+  };
+
   const handleSaveFabric = async () => {
     if (!fabName.trim() || !fabPurchasedMtr) {
       showToast('Enter fabric name and purchased quantity');
@@ -686,12 +800,32 @@ export default function ProductionPage() {
     }
     setIsSavingFabric(true);
     try {
+      let supplierName = fabSupplier.trim();
+      if (inlineNewVendor && newFabVendorName.trim()) {
+        const vRes = await fetch('/api/production/fabric', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'add_vendor',
+            name: newFabVendorName.trim(),
+            phone: newFabVendorPhone.trim(),
+            location: newFabVendorLocation.trim(),
+          }),
+        });
+        const vJson = await vRes.json();
+        if (vJson.success) {
+          supplierName = vJson.vendor.name;
+        } else if (vRes.status === 409) {
+          supplierName = newFabVendorName.trim();
+        }
+      }
+
       const res = await fetch('/api/production/fabric', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fabric_name: fabName,
-          supplier: fabSupplier,
+          supplier: supplierName,
           unit: fabUnit,
           purchased_mtr: Number(fabPurchasedMtr) || 0,
           rate_per_mtr: Number(fabRatePerMtr) || 0,
@@ -701,6 +835,10 @@ export default function ProductionPage() {
       const json = await res.json();
       if (json.success) {
         setShowFabricModal(false);
+        setInlineNewVendor(false);
+        setNewFabVendorName('');
+        setNewFabVendorPhone('');
+        setNewFabVendorLocation('');
         setFabName('');
         setFabSupplier('');
         setFabUnit('mtr');
@@ -820,6 +958,12 @@ export default function ProductionPage() {
 
   const handleCommitLots = async () => {
     if (extractedRows.length === 0) return;
+    const existingNos = new Set(lots.map((l) => Number(l.lot_no)));
+    const dupes = extractedRows.filter((r) => existingNos.has(Number(r.lot_no))).map((r) => `#${r.lot_no}`);
+    if (dupes.length > 0) {
+      showToast(`Duplicate Lot # not allowed (${Array.from(new Set(dupes)).join(', ')} already exists)!`);
+      return;
+    }
     try {
       const res = await fetch('/api/production/lots', {
         method: 'POST',
@@ -834,6 +978,8 @@ export default function ProductionPage() {
           setActiveView('list');
           setCommitSuccess(false);
         }, 1200);
+      } else {
+        showToast(data.error || 'Could not import lots');
       }
     } catch (err) {
       console.error('Commit error:', err);
@@ -1102,6 +1248,10 @@ export default function ProductionPage() {
     const given = Math.max(1, Number(newLotGiven) || 0);
     const rate = Math.max(0, Number(newLotRate) || 0);
     const lotNum = Number(newLotNo) || 101;
+    if (lots.some((l) => Number(l.lot_no) === lotNum)) {
+      showToast(`Lot #${lotNum} already exists! A used lot number cannot be reused.`);
+      return;
+    }
     const selectedFabric = fabrics.find((f) => f.id === newLotFabricId);
     const consumedMtr = Number(newLotFabricMtr) || 0;
 
@@ -2524,7 +2674,16 @@ export default function ProductionPage() {
                     <Download className="w-3.5 h-3.5" /> Export CSV
                   </button>
                   <button
-                    onClick={() => setShowFabricModal(true)}
+                    onClick={() => setShowAddFabVendorModal(true)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
+                  >
+                    <Plus className="w-4 h-4" /> Add Fabric Vendor
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!fabSupplier && fabricVendors.length > 0) setFabSupplier(fabricVendors[0].name);
+                      setShowFabricModal(true);
+                    }}
                     className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
                     style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
@@ -2532,6 +2691,132 @@ export default function ProductionPage() {
                   </button>
                 </div>
               </div>
+
+              {/* Saved Fabric Vendor Ledger */}
+              {(() => {
+                const vendorLedgerMap: Record<string, {
+                  name: string;
+                  phone: string;
+                  location: string;
+                  batches: number;
+                  purchased: number;
+                  grQty: number;
+                  netQty: number;
+                  netBill: number;
+                  paid: number;
+                  due: number;
+                  latestBatch: FabricBatch | null;
+                }> = {};
+
+                fabricVendors.forEach((v) => {
+                  const key = v.name.trim().toLowerCase();
+                  vendorLedgerMap[key] = {
+                    name: v.name,
+                    phone: v.phone || '',
+                    location: v.location || '',
+                    batches: 0,
+                    purchased: 0,
+                    grQty: 0,
+                    netQty: 0,
+                    netBill: 0,
+                    paid: 0,
+                    due: 0,
+                    latestBatch: null,
+                  };
+                });
+
+                fabrics.forEach((f) => {
+                  const sup = (f.supplier || 'Unassigned').trim();
+                  const key = sup.toLowerCase();
+                  if (!vendorLedgerMap[key]) {
+                    vendorLedgerMap[key] = {
+                      name: sup,
+                      phone: '',
+                      location: '',
+                      batches: 0,
+                      purchased: 0,
+                      grQty: 0,
+                      netQty: 0,
+                      netBill: 0,
+                      paid: 0,
+                      due: 0,
+                      latestBatch: null,
+                    };
+                  }
+                  const row = vendorLedgerMap[key];
+                  row.batches += 1;
+                  row.purchased += Number(f.purchased_mtr) || 0;
+                  row.grQty += Number(f.gr_qty) || 0;
+                  row.netQty += Number(f.net_purchased_mtr ?? f.purchased_mtr) || 0;
+                  row.netBill += Number(f.total_cost) || 0;
+                  row.paid += Number(f.paid_amount) || 0;
+                  row.due = row.netBill - row.paid;
+                  if (!row.latestBatch) row.latestBatch = f;
+                });
+
+                const vendorRows = Object.values(vendorLedgerMap);
+                if (vendorRows.length === 0) return null;
+
+                return (
+                  <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                    <div className="px-5 py-3.5 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: '#f3f4f6' }}>
+                      <div>
+                        <div className="text-sm font-bold text-slate-900">Saved Fabric Vendor Ledger ({vendorRows.length})</div>
+                        <div className="text-[11px] text-slate-500">Consolidated supplier account — Purchased, GR (Goods Return), Paid &amp; Net Balance</div>
+                      </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr style={{ background: '#f9fafb' }}>
+                            {['Vendor', 'Batches', 'Purchased', 'GR (Return)', 'Net Payable Qty', 'Net Bill', 'Paid', 'Balance Due', 'Action'].map((h) => (
+                              <th key={h} className="px-4 py-2.5 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {vendorRows.map((v) => (
+                            <tr key={v.name} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5">
+                                <div className="font-bold text-slate-900">{v.name}</div>
+                                {(v.phone || v.location) && (
+                                  <div className="text-[10px] text-slate-400">{[v.phone, v.location].filter(Boolean).join(' · ')}</div>
+                                )}
+                              </td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-700">{v.batches}</td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-800">{v.purchased.toLocaleString('en-IN')}</td>
+                              <td className="px-4 py-2.5 font-bold text-rose-600">{v.grQty > 0 ? `-${v.grQty.toLocaleString('en-IN')}` : '0'}</td>
+                              <td className="px-4 py-2.5 font-bold text-indigo-700">{v.netQty.toLocaleString('en-IN')}</td>
+                              <td className="px-4 py-2.5 font-semibold text-slate-800">₹{v.netBill.toLocaleString('en-IN')}</td>
+                              <td className="px-4 py-2.5 font-semibold text-emerald-600">₹{v.paid.toLocaleString('en-IN')}</td>
+                              <td className="px-4 py-2.5 font-black" style={{ color: v.due > 0 ? '#f59e0b' : '#10b981' }}>
+                                ₹{Math.max(0, v.due).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-4 py-2.5">
+                                {v.latestBatch && canPay ? (
+                                  <button
+                                    onClick={() => {
+                                      setPayFabricTarget(v.latestBatch!);
+                                      setFabPayModalTab('pay');
+                                      setPayFabricAmount(v.due > 0 ? String(v.due) : '');
+                                      setPayFabricNotes('');
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                                  >
+                                    Pay / GR
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] text-slate-400">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {fabrics.length === 0 ? (
                 <div className="rounded-2xl border p-12 bg-white text-center space-y-3" style={{ borderColor: '#e5e7eb' }}>
@@ -2571,7 +2856,13 @@ export default function ProductionPage() {
 
                         <div>
                           <div className="flex justify-between text-xs text-slate-600 mb-1">
-                            <span>Purchased: <b>{f.purchased_mtr.toLocaleString('en-IN')} {u}</b> · Consumed: <b className="text-amber-600">{f.consumed_mtr.toLocaleString('en-IN')} {u}</b></span>
+                            <span>
+                              Purchased: <b>{f.purchased_mtr.toLocaleString('en-IN')} {u}</b>
+                              {(f.gr_qty || 0) > 0 && (
+                                <> · GR: <b className="text-rose-600">-{f.gr_qty} {u}</b></>
+                              )}
+                              {' '}· Consumed: <b className="text-amber-600">{f.consumed_mtr.toLocaleString('en-IN')} {u}</b>
+                            </span>
                             <span className="font-bold text-emerald-600">{pctLeft}% left</span>
                           </div>
                           <div className="h-2 rounded-full overflow-hidden bg-slate-100">
@@ -4350,8 +4641,60 @@ export default function ProductionPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Supplier / Mill Name</label>
-                  <input value={fabSupplier} onChange={(e) => setFabSupplier(e.target.value)} placeholder="Optional supplier name…" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-semibold text-slate-700">Saved Fabric Vendor / Mill</label>
+                    <button
+                      type="button"
+                      onClick={() => setInlineNewVendor((v) => !v)}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
+                    >
+                      {inlineNewVendor ? 'Select Saved Vendor' : '+ New Vendor'}
+                    </button>
+                  </div>
+                  {inlineNewVendor || fabricVendors.length === 0 ? (
+                    <div className="space-y-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                      <input
+                        value={newFabVendorName}
+                        onChange={(e) => {
+                          setNewFabVendorName(e.target.value);
+                          setFabSupplier(e.target.value);
+                        }}
+                        placeholder="New Vendor / Mill Name (will be saved)…"
+                        className="w-full px-3 py-2 text-xs rounded-xl border bg-white"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          value={newFabVendorPhone}
+                          onChange={(e) => setNewFabVendorPhone(e.target.value)}
+                          placeholder="Phone (optional)"
+                          className="px-3 py-1.5 text-xs rounded-xl border bg-white"
+                          style={{ borderColor: '#e5e7eb' }}
+                        />
+                        <input
+                          value={newFabVendorLocation}
+                          onChange={(e) => setNewFabVendorLocation(e.target.value)}
+                          placeholder="Market / City (optional)"
+                          className="px-3 py-1.5 text-xs rounded-xl border bg-white"
+                          style={{ borderColor: '#e5e7eb' }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <select
+                      value={fabSupplier}
+                      onChange={(e) => setFabSupplier(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border bg-white"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      <option value="">— Select Saved Vendor —</option>
+                      {fabricVendors.map((v) => (
+                        <option key={v.id} value={v.name}>
+                          {v.name}{v.location ? ` (${v.location})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
@@ -4367,103 +4710,217 @@ export default function ProductionPage() {
             </div>
           </div>
         )}
-        {/* Pay Fabric Supplier Modal */}
+        {/* Pay Fabric Supplier & GR (Goods Return) Modal */}
         {payFabricTarget && (
           <div className="fixed inset-0 z-[230] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
             <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
               <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
-                <div className="text-sm font-bold text-white">Pay Fabric Supplier</div>
+                <div className="text-sm font-bold text-white">Vendor Payment / GR (Return)</div>
                 <button onClick={() => setPayFabricTarget(null)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
               <div className="p-5 space-y-3.5">
                 <div className="p-3 rounded-xl bg-sky-50 text-xs">
                   <div className="font-bold text-slate-900">{payFabricTarget.fabric_name}</div>
                   <div className="text-sky-700 font-semibold mt-0.5">
-                    Supplier: {payFabricTarget.supplier || 'N/A'} · Bill: ₹{(Number(payFabricTarget.total_cost) || 0).toLocaleString('en-IN')} · Due: ₹{Math.max(0, Number(payFabricTarget.balance_due) || 0).toLocaleString('en-IN')}
+                    Vendor: {payFabricTarget.supplier || 'N/A'} · Purchased: {payFabricTarget.purchased_mtr} {payFabricTarget.unit || 'mtr'}
+                    {(payFabricTarget.gr_qty || 0) > 0 ? ` · GR: ${payFabricTarget.gr_qty}` : ''}
+                  </div>
+                  <div className="text-indigo-700 font-bold mt-0.5">
+                    Net Bill: ₹{(Number(payFabricTarget.total_cost) || 0).toLocaleString('en-IN')} · Due: ₹{Math.max(0, Number(payFabricTarget.balance_due) || 0).toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Amount (₹)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={payFabricAmount}
-                    onChange={(e) => setPayFabricAmount(e.target.value)}
-                    placeholder="Enter payment amount"
-                    className="w-full px-3 py-2.5 text-sm font-bold rounded-xl border"
-                    style={{ borderColor: '#e5e7eb' }}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Date</label>
-                    <input
-                      type="date"
-                      value={payFabricDate}
-                      onChange={(e) => setPayFabricDate(e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border"
-                      style={{ borderColor: '#e5e7eb' }}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Mode</label>
-                    <select value={payFabricMode} onChange={(e) => setPayFabricMode(e.target.value)} className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
-                      <option value="Cash">Cash</option>
-                      <option value="Account">Account</option>
-                      <option value="Transfer">Transfer</option>
-                      <option value="Pakke Se (JGW)">Pakke Se (JGW)</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
-                  <input value={payFabricNotes} onChange={(e) => setPayFabricNotes(e.target.value)} placeholder="Bill / UTR ref…" className="w-full px-3 py-2.5 text-sm rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
-                </div>
-                <div className="flex gap-3 pt-1">
-                  <button onClick={() => setPayFabricTarget(null)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+
+                {/* Tab Toggle: Payment vs GR */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 text-xs font-bold">
                   <button
                     type="button"
-                    disabled={isSavingFabricPay}
-                    onClick={async () => {
-                      if (!payFabricAmount || Number(payFabricAmount) <= 0) {
-                        showToast('Enter payment amount');
-                        return;
-                      }
-                      setIsSavingFabricPay(true);
-                      try {
-                        const res = await fetch('/api/production/fabric', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            action: 'pay_fabric',
-                            fabric_id: payFabricTarget.id,
-                            fabric_name: payFabricTarget.fabric_name,
-                            supplier: payFabricTarget.supplier || 'Supplier',
-                            date: payFabricDate,
-                            amount: Number(payFabricAmount),
-                            mode: payFabricMode,
-                            notes: payFabricNotes,
-                          }),
-                        });
-                        const json = await res.json();
-                        if (json.success) {
-                          setPayFabricTarget(null);
-                          showToast(`Paid ₹${Number(payFabricAmount).toLocaleString('en-IN')} for ${payFabricTarget.fabric_name}`);
-                          await fetchData();
-                        } else {
-                          showToast(json.error || 'Payment failed');
-                        }
-                      } finally {
-                        setIsSavingFabricPay(false);
-                      }
-                    }}
-                    className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-60"
-                    style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+                    onClick={() => setFabPayModalTab('pay')}
+                    className={`py-1.5 rounded-lg transition ${fabPayModalTab === 'pay' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}`}
                   >
-                    {isSavingFabricPay ? 'Saving…' : 'Save Payment'}
+                    Record Payment (₹)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFabPayModalTab('gr')}
+                    className={`py-1.5 rounded-lg transition ${fabPayModalTab === 'gr' ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-500'}`}
+                  >
+                    GR (Goods Return)
                   </button>
                 </div>
+
+                {fabPayModalTab === 'pay' ? (
+                  <>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">Amount (₹)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={payFabricAmount}
+                        onChange={(e) => setPayFabricAmount(e.target.value)}
+                        placeholder="Enter payment amount"
+                        className="w-full px-3 py-2.5 text-sm font-bold rounded-xl border"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Date</label>
+                        <input
+                          type="date"
+                          value={payFabricDate}
+                          onChange={(e) => setPayFabricDate(e.target.value)}
+                          className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border"
+                          style={{ borderColor: '#e5e7eb' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Mode</label>
+                        <select value={payFabricMode} onChange={(e) => setPayFabricMode(e.target.value)} className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
+                          <option value="Cash">Cash</option>
+                          <option value="Account">Account</option>
+                          <option value="Transfer">Transfer</option>
+                          <option value="Pakke Se (JGW)">Pakke Se (JGW)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
+                      <input value={payFabricNotes} onChange={(e) => setPayFabricNotes(e.target.value)} placeholder="Bill / UTR ref…" className="w-full px-3 py-2.5 text-sm rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                    </div>
+                    <div className="flex gap-3 pt-1">
+                      <button onClick={() => setPayFabricTarget(null)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                      <button
+                        type="button"
+                        disabled={isSavingFabricPay}
+                        onClick={async () => {
+                          if (!payFabricAmount || Number(payFabricAmount) <= 0) {
+                            showToast('Enter payment amount');
+                            return;
+                          }
+                          setIsSavingFabricPay(true);
+                          try {
+                            const res = await fetch('/api/production/fabric', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                action: 'pay_fabric',
+                                fabric_id: payFabricTarget.id,
+                                fabric_name: payFabricTarget.fabric_name,
+                                supplier: payFabricTarget.supplier || 'Supplier',
+                                date: payFabricDate,
+                                amount: Number(payFabricAmount),
+                                mode: payFabricMode,
+                                notes: payFabricNotes,
+                              }),
+                            });
+                            const json = await res.json();
+                            if (json.success) {
+                              setPayFabricTarget(null);
+                              showToast(`Paid ₹${Number(payFabricAmount).toLocaleString('en-IN')} for ${payFabricTarget.fabric_name}`);
+                              await fetchData();
+                            } else {
+                              showToast(json.error || 'Payment failed');
+                            }
+                          } finally {
+                            setIsSavingFabricPay(false);
+                          }
+                        }}
+                        className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-60"
+                        style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+                      >
+                        {isSavingFabricPay ? 'Saving…' : 'Save Payment'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">
+                        GR / Returned Qty ({payFabricTarget.unit || 'mtr'}) — Max {payFabricTarget.remaining_mtr}
+                      </label>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.1"
+                        max={payFabricTarget.remaining_mtr}
+                        value={grQtyInput}
+                        onChange={(e) => setGrQtyInput(e.target.value)}
+                        placeholder={`e.g. 18`}
+                        className="w-full px-3 py-2.5 text-sm font-bold rounded-xl border"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                      {(Number(grQtyInput) || 0) > 0 && (
+                        <div className="mt-1.5 text-[11px] font-bold text-rose-600">
+                          GR Credit: ₹{((Number(grQtyInput) || 0) * (Number(payFabricTarget.rate_per_mtr) || 0)).toLocaleString('en-IN')} · Remaining after GR: {Math.max(0, payFabricTarget.remaining_mtr - (Number(grQtyInput) || 0))} {payFabricTarget.unit || 'mtr'}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">GR Date</label>
+                      <input
+                        type="date"
+                        value={grDateInput}
+                        onChange={(e) => setGrDateInput(e.target.value)}
+                        className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">GR Reason / Challan</label>
+                      <input
+                        value={grNotesInput}
+                        onChange={(e) => setGrNotesInput(e.target.value)}
+                        placeholder="e.g. 18 rolls returned to mill"
+                        className="w-full px-3 py-2.5 text-xs rounded-xl border"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
+                    <div className="flex gap-3 pt-1">
+                      <button onClick={() => setPayFabricTarget(null)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                      <button
+                        type="button"
+                        disabled={isSavingGr}
+                        onClick={handleSaveGr}
+                        className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-60"
+                      >
+                        {isSavingGr ? 'Saving…' : 'Save GR Return'}
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Add Fabric Vendor Modal */}
+        {showAddFabVendorModal && (
+          <div className="fixed inset-0 z-[230] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div className="text-sm font-bold text-white">Add Regular Fabric Vendor</div>
+                <button onClick={() => setShowAddFabVendorModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
+              </div>
+              <form onSubmit={handleAddFabVendor} className="p-5 space-y-3.5 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Vendor / Mill Name</label>
+                  <input required value={newFabVendorName} onChange={(e) => setNewFabVendorName(e.target.value)} placeholder="e.g. Oswal Textiles" className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Phone (Optional)</label>
+                  <input value={newFabVendorPhone} onChange={(e) => setNewFabVendorPhone(e.target.value)} placeholder="e.g. 9876543210" className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Market / City (Optional)</label>
+                  <input value={newFabVendorLocation} onChange={(e) => setNewFabVendorLocation(e.target.value)} placeholder="e.g. Ludhiana" className="w-full px-3 py-2 rounded-xl border border-slate-200" />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowAddFabVendorModal(false)} className="flex-1 py-2.5 rounded-xl border border-slate-200 font-semibold text-slate-600">Cancel</button>
+                  <button type="submit" disabled={isSavingFabVendor} className="flex-1 py-2.5 rounded-xl text-white font-bold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60">
+                    {isSavingFabVendor ? 'Saving…' : 'Save Vendor'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
