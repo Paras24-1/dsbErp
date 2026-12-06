@@ -523,6 +523,7 @@ export default function ProductionPage() {
   const [payMode, setPayMode] = useState('Cash');
   const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
   const [payNotes, setPayNotes] = useState('');
+  const [autoSendParchiWhatsApp, setAutoSendParchiWhatsApp] = useState(true);
 
   // Passbook Modal
   const [showPassbookModal, setShowPassbookModal] = useState(false);
@@ -555,6 +556,81 @@ export default function ProductionPage() {
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const sendParchiWhatsApp = (parchi: PaymentItem) => {
+    const contractor = contractors.find(
+      (c) => c.id === parchi.worker_id || c.name.toLowerCase() === parchi.worker_name.toLowerCase()
+    );
+    const digits = (contractor?.phone || '').replace(/\D/g, '');
+    const phoneParam = digits.length === 10 ? `91${digits}` : digits.length > 10 ? digits : '';
+    const msg = [
+      `*JOB-WORK PAYMENT PARCHI*`,
+      `Parchi No: ${parchi.id}`,
+      `Date: ${parchi.date}`,
+      `Contractor: ${parchi.worker_name}`,
+      `Payment Mode: ${parchi.mode}`,
+      `Amount Paid: ₹${Number(parchi.amount).toLocaleString('en-IN')}`,
+      `Notes: ${parchi.notes || 'Contractor job-work payment'}`,
+    ].join('\n');
+    const url = phoneParam
+      ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const downloadParchiPdf = async (parchi: PaymentItem) => {
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF({ unit: 'pt', format: 'a5' });
+    const w = doc.internal.pageSize.getWidth();
+    doc.setFillColor(10, 14, 26);
+    doc.rect(0, 0, w, 64, 'F');
+    doc.setTextColor(165, 180, 252);
+    doc.setFontSize(9);
+    doc.text('JOB-WORK PAYMENT VOUCHER', w / 2, 24, { align: 'center' });
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.text('PAYMENT PARCHI', w / 2, 46, { align: 'center' });
+
+    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(10);
+    doc.text(`Parchi No: ${parchi.id}   |   Date: ${parchi.date}`, w / 2, 86, { align: 'center' });
+
+    doc.setDrawColor(226, 232, 240);
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(28, 104, w - 56, 150, 8, 8, 'FD');
+
+    const rows = [
+      ['Paid To (Contractor):', parchi.worker_name],
+      ['Payment Mode:', parchi.mode],
+      ['Particulars / Notes:', parchi.notes || 'Contractor job-work payment'],
+    ];
+    let y = 132;
+    rows.forEach(([k, v]) => {
+      doc.setTextColor(100, 116, 139);
+      doc.setFontSize(10);
+      doc.text(k, 44, y);
+      doc.setTextColor(15, 23, 42);
+      doc.text(String(v), w - 44, y, { align: 'right' });
+      y += 26;
+    });
+
+    doc.line(44, 206, w - 44, 206);
+    doc.setTextColor(51, 65, 85);
+    doc.setFontSize(12);
+    doc.text('Amount Paid:', 44, 232);
+    doc.setTextColor(5, 150, 105);
+    doc.setFontSize(16);
+    doc.text(`Rs. ${Number(parchi.amount).toLocaleString('en-IN')}`, w - 44, 232, { align: 'right' });
+
+    doc.setTextColor(100, 116, 139);
+    doc.setFontSize(9);
+    doc.line(36, 320, 156, 320);
+    doc.text('Contractor Signature', 96, 334, { align: 'center' });
+    doc.line(w - 156, 320, w - 36, 320);
+    doc.text('Authorized Signatory', w - 96, 334, { align: 'center' });
+
+    doc.save(`Parchi-${parchi.id}-${parchi.worker_name.replace(/\s+/g, '_')}.pdf`);
   };
 
   const fetchData = async () => {
@@ -4033,6 +4109,15 @@ export default function ProductionPage() {
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
                   <input value={payNotes} onChange={(e) => setPayNotes(e.target.value)} placeholder="Optional note…" className="w-full px-3 py-2.5 text-sm rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
                 </div>
+                <label className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs cursor-pointer">
+                  <span className="font-semibold text-emerald-900">Auto-send Parchi on WhatsApp after saving</span>
+                  <input
+                    type="checkbox"
+                    checked={autoSendParchiWhatsApp}
+                    onChange={(e) => setAutoSendParchiWhatsApp(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                </label>
                 <div className="flex gap-3">
                   <button onClick={() => setShowPayModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
                   <button
@@ -4054,7 +4139,10 @@ export default function ProductionPage() {
                         if (json.success) {
                           setShowPayModal(false);
                           showToast(`Paid ₹${Number(payAmount).toLocaleString('en-IN')} to ${selectedContractorForPay.name}`);
-                          if (json.payment) setPrintParchi(json.payment);
+                          if (json.payment) {
+                            setPrintParchi(json.payment);
+                            if (autoSendParchiWhatsApp) sendParchiWhatsApp(json.payment);
+                          }
                           await fetchData();
                         } else {
                           showToast(json.error || 'Payment failed');
@@ -4378,17 +4466,46 @@ export default function ProductionPage() {
         {/* Payment Parchi Print Modal */}
         {printParchi && (
           <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <style jsx global>{`
+              @media print {
+                body * { visibility: hidden !important; }
+                #print-parchi-sheet, #print-parchi-sheet * { visibility: visible !important; }
+                #print-parchi-sheet {
+                  position: fixed !important;
+                  left: 50% !important;
+                  top: 24px !important;
+                  transform: translateX(-50%) !important;
+                  width: 420px !important;
+                  max-width: 94vw !important;
+                  background: #ffffff !important;
+                  box-shadow: none !important;
+                  border: 1px solid #cbd5e1 !important;
+                }
+              }
+            `}</style>
             <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
-              <div className="px-5 py-3.5 border-b flex items-center justify-between print:hidden" style={{ background: '#0a0e1a' }}>
-                <div className="text-sm font-bold text-white">Payment Parchi — {printParchi.id}</div>
-                <div className="flex items-center gap-2">
-                  <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-500">
-                    <Printer className="w-3.5 h-3.5" /> Print Parchi
+              <div className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 print:hidden" style={{ background: '#0a0e1a' }}>
+                <div className="text-xs sm:text-sm font-bold text-white">Parchi — {printParchi.id}</div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => sendParchiWhatsApp(printParchi)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                  >
+                    <Send className="w-3 h-3" /> WhatsApp
                   </button>
-                  <button onClick={() => setPrintParchi(null)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
+                  <button
+                    onClick={() => downloadParchiPdf(printParchi)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                  >
+                    <Download className="w-3 h-3" /> PDF
+                  </button>
+                  <button onClick={() => window.print()} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-slate-900 bg-white hover:bg-slate-100">
+                    <Printer className="w-3 h-3" /> Print
+                  </button>
+                  <button onClick={() => setPrintParchi(null)} className="text-slate-400 hover:text-white ml-1"><X className="w-4 h-4" /></button>
                 </div>
               </div>
-              <div className="p-6 space-y-5 text-slate-900">
+              <div id="print-parchi-sheet" className="p-6 space-y-5 text-slate-900 bg-white">
                 <div className="text-center border-b pb-3" style={{ borderColor: '#e5e7eb' }}>
                   <div className="text-xs font-bold uppercase tracking-widest text-indigo-600">Job-Work Payment Voucher</div>
                   <div className="text-lg font-black mt-0.5">PAYMENT PARCHI</div>
