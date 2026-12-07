@@ -480,6 +480,21 @@ export default function ProductionPage() {
   const [receiveShortInput, setReceiveShortInput] = useState('0');
   const [receiveDateInput, setReceiveDateInput] = useState(new Date().toISOString().slice(0, 10));
   const [receiveNoteInput, setReceiveNoteInput] = useState('');
+  const [receiveContractorFilter, setReceiveContractorFilter] = useState('ALL');
+  const [autoSendReceiveWhatsApp, setAutoSendReceiveWhatsApp] = useState(true);
+  const [printReceiveReceipt, setPrintReceiveReceipt] = useState<{
+    id: string;
+    date: string;
+    lot_no: number;
+    code: string;
+    worker_id: string;
+    worker_name: string;
+    good_recd: number;
+    rejection: number;
+    shortage: number;
+    remaining_pending: number;
+    notes: string;
+  } | null>(null);
   const [isSavingReceive, setIsSavingReceive] = useState(false);
 
   // Edit Lot & Receiving Modal
@@ -631,6 +646,86 @@ export default function ProductionPage() {
     doc.text('Authorized Signatory', w - 96, 334, { align: 'center' });
 
     doc.save(`Parchi-${parchi.id}-${parchi.worker_name.replace(/\s+/g, '_')}.pdf`);
+  };
+
+  const sendReceiveWhatsApp = (rec: NonNullable<typeof printReceiveReceipt>) => {
+    const contractor = contractors.find(
+      (c) => c.id === rec.worker_id || c.name.toLowerCase() === rec.worker_name.toLowerCase()
+    );
+    const digits = (contractor?.phone || '').replace(/\D/g, '');
+    const phoneParam = digits.length === 10 ? `91${digits}` : digits.length > 10 ? digits : '';
+    const msg = [
+      `*JOB-WORK RECEIVING RECEIPT*`,
+      `Receipt No: ${rec.id}`,
+      `Date: ${rec.date}`,
+      `Fabricator: ${rec.worker_name}`,
+      `Lot #: ${rec.lot_no} (${rec.code})`,
+      `Good Received: ${rec.good_recd} pcs`,
+      rec.rejection > 0 ? `Rejection: ${rec.rejection} pcs` : '',
+      rec.shortage > 0 ? `Shortage: ${rec.shortage} pcs` : '',
+      `Remaining Pending: ${rec.remaining_pending} pcs`,
+      rec.notes ? `Notes: ${rec.notes}` : '',
+    ].filter(Boolean).join('\n');
+    const url = phoneParam
+      ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const downloadReceivePdf = async (rec: NonNullable<typeof printReceiveReceipt>) => {
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF({ unit: 'pt', format: 'a5' });
+    const w = doc.internal.pageSize.getWidth();
+    doc.setFillColor(10, 14, 26);
+    doc.rect(0, 0, w, 64, 'F');
+    doc.setTextColor(110, 231, 183);
+    doc.setFontSize(9);
+    doc.text('JOB-WORK GOODS RECEIPT', w / 2, 24, { align: 'center' });
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.text('RECEIVING SLIP', w / 2, 46, { align: 'center' });
+
+    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(10);
+    doc.text(`Receipt No: ${rec.id}   |   Date: ${rec.date}`, w / 2, 86, { align: 'center' });
+
+    doc.setDrawColor(226, 232, 240);
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(28, 104, w - 56, 176, 8, 8, 'FD');
+
+    const rows = [
+      ['Fabricator / Contractor:', rec.worker_name],
+      ['Lot # / Style:', `#${rec.lot_no} (${rec.code})`],
+      ['Good Received:', `${rec.good_recd} pcs`],
+      ['Rejection / Shortage:', `${rec.rejection} Rej / ${rec.shortage} Short`],
+      ['Notes:', rec.notes || 'Goods received at warehouse'],
+    ];
+    let y = 130;
+    rows.forEach(([k, v]) => {
+      doc.setTextColor(100, 116, 139);
+      doc.setFontSize(10);
+      doc.text(k, 44, y);
+      doc.setTextColor(15, 23, 42);
+      doc.text(String(v), w - 44, y, { align: 'right' });
+      y += 23;
+    });
+
+    doc.line(44, 246, w - 44, 246);
+    doc.setTextColor(51, 65, 85);
+    doc.setFontSize(11);
+    doc.text('Remaining Pending:', 44, 268);
+    doc.setTextColor(217, 119, 6);
+    doc.setFontSize(14);
+    doc.text(`${rec.remaining_pending} pcs`, w - 44, 268, { align: 'right' });
+
+    doc.setTextColor(100, 116, 139);
+    doc.setFontSize(9);
+    doc.line(36, 340, 156, 340);
+    doc.text('Fabricator Signature', 96, 354, { align: 'center' });
+    doc.line(w - 156, 340, w - 36, 340);
+    doc.text('Warehouse Receiver', w - 96, 354, { align: 'center' });
+
+    doc.save(`Receiving-${rec.id}-Lot${rec.lot_no}.pdf`);
   };
 
   const fetchData = async () => {
@@ -1106,11 +1201,27 @@ export default function ProductionPage() {
         if (rej > 0) parts.push(`+${rej} Rej`);
         if (short > 0) parts.push(`+${short} Short`);
         showToast(`Lot #${receiveLot.lot_no}: ${parts.join(', ')}`);
+        const recDate = receiveDateInput || new Date().toISOString().slice(0, 10);
+        const receipt = {
+          id: `REC-${Date.now().toString().slice(-5)}`,
+          date: recDate,
+          lot_no: receiveLot.lot_no,
+          code: receiveLot.code,
+          worker_id: receiveLot.worker_id || '',
+          worker_name: receiveLot.worker_name,
+          good_recd: qty,
+          rejection: rej,
+          shortage: short,
+          remaining_pending: Math.max(0, pending - total),
+          notes: receiveNoteInput.trim(),
+        };
         setReceiveLot(null);
         setReceiveQtyInput('');
         setReceiveRejInput('0');
         setReceiveShortInput('0');
         setReceiveNoteInput('');
+        setPrintReceiveReceipt(receipt);
+        if (autoSendReceiveWhatsApp) sendReceiveWhatsApp(receipt);
         await fetchData();
       } else {
         showToast(json.error || 'Failed to update lot');
@@ -1309,12 +1420,13 @@ export default function ProductionPage() {
   };
 
   const openReceiveModal = (targetLot?: LotRow) => {
-    const pendingLots = lots.filter((l) => getPending(l) > 0);
+    const pendingLots = lots.filter((l) => getPending(l) > 0 && !isCutOnlyLot(l));
     const chosen = targetLot || pendingLots[0] || null;
     if (!chosen) {
-      showToast('No pending lots to receive!');
+      showToast('No assigned pending lots to receive!');
       return;
     }
+    setReceiveContractorFilter(targetLot ? (targetLot.worker_name || 'ALL') : 'ALL');
     setReceiveLot(chosen);
     setReceiveQtyInput(String(Math.min(50, getPending(chosen))));
     setReceiveRejInput('0');
@@ -3789,29 +3901,78 @@ export default function ProductionPage() {
                   <button onClick={() => setReceiveLot(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
                 </div>
                 <div className="p-5 space-y-3.5 overflow-y-auto">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Select Pending Lot &amp; Contractor</label>
-                    <select
-                      value={receiveLot.lot_no}
-                      onChange={(e) => {
-                        const next = lots.find((l) => Number(l.lot_no) === Number(e.target.value));
-                        if (next) {
-                          setReceiveLot(next);
-                          setReceiveQtyInput(String(Math.min(50, getPending(next))));
-                          setReceiveRejInput('0');
-                          setReceiveShortInput('0');
-                        }
-                      }}
-                      className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
-                      style={{ borderColor: '#e5e7eb' }}
-                    >
-                      {lots.filter((l) => getPending(l) > 0).map((l) => (
-                        <option key={l.lot_no} value={l.lot_no}>
-                          #{l.lot_no} — {l.worker_name} ({getPending(l)} pcs pending)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {(() => {
+                    const allPendingAssigned = lots.filter((l) => getPending(l) > 0 && !isCutOnlyLot(l));
+                    const contractorNames = Array.from(new Set(allPendingAssigned.map((l) => l.worker_name).filter(Boolean)));
+                    const filteredPendingLots =
+                      receiveContractorFilter === 'ALL'
+                        ? allPendingAssigned
+                        : allPendingAssigned.filter(
+                            (l) => l.worker_name.toLowerCase() === receiveContractorFilter.toLowerCase()
+                          );
+                    return (
+                      <>
+                        <div>
+                          <label className="text-xs font-semibold text-slate-700 mb-1 block">Filter by Contractor / Fabricator</label>
+                          <select
+                            value={receiveContractorFilter}
+                            onChange={(e) => {
+                              const nextContractor = e.target.value;
+                              setReceiveContractorFilter(nextContractor);
+                              const matching =
+                                nextContractor === 'ALL'
+                                  ? allPendingAssigned
+                                  : allPendingAssigned.filter((l) => l.worker_name.toLowerCase() === nextContractor.toLowerCase());
+                              if (matching[0]) {
+                                setReceiveLot(matching[0]);
+                                setReceiveQtyInput(String(Math.min(50, getPending(matching[0]))));
+                                setReceiveRejInput('0');
+                                setReceiveShortInput('0');
+                              }
+                            }}
+                            className="w-full px-3 py-2 text-xs font-bold rounded-xl border outline-none bg-indigo-50/50 focus:ring-2 focus:ring-indigo-200"
+                            style={{ borderColor: '#c7d2fe' }}
+                          >
+                            <option value="ALL">All Contractors ({allPendingAssigned.length} pending lots)</option>
+                            {contractorNames.map((name) => {
+                              const cnt = allPendingAssigned.filter((l) => l.worker_name === name).length;
+                              return (
+                                <option key={name} value={name}>
+                                  {name} ({cnt} pending lot{cnt > 1 ? 's' : ''})
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-semibold text-slate-700 mb-1 block">
+                            Select Pending Lot {receiveContractorFilter !== 'ALL' ? `for ${receiveContractorFilter}` : ''}
+                          </label>
+                          <select
+                            value={receiveLot.lot_no}
+                            onChange={(e) => {
+                              const next = lots.find((l) => Number(l.lot_no) === Number(e.target.value));
+                              if (next) {
+                                setReceiveLot(next);
+                                setReceiveQtyInput(String(Math.min(50, getPending(next))));
+                                setReceiveRejInput('0');
+                                setReceiveShortInput('0');
+                              }
+                            }}
+                            className="w-full px-3 py-2 text-xs font-semibold rounded-xl border outline-none focus:ring-2 focus:ring-emerald-200"
+                            style={{ borderColor: '#e5e7eb' }}
+                          >
+                            {filteredPendingLots.map((l) => (
+                              <option key={l.lot_no} value={l.lot_no}>
+                                #{l.lot_no} — {l.code} ({getPending(l)} pcs pending)
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </>
+                    );
+                  })()}
                   <div className="p-3 rounded-xl bg-indigo-50 text-xs space-y-1">
                     <div className="font-bold text-slate-900">{receiveLot.worker_name} · {receiveLot.code}</div>
                     <div className="text-slate-600 flex flex-wrap gap-x-2">
@@ -3896,6 +4057,15 @@ export default function ProductionPage() {
                       Total ({totalEntered} pcs) exceeds pending ({curPending} pcs) on Lot #{receiveLot.lot_no}!
                     </div>
                   )}
+                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs cursor-pointer">
+                    <span className="font-semibold text-emerald-900">Auto-send Receiving Receipt on WhatsApp</span>
+                    <input
+                      type="checkbox"
+                      checked={autoSendReceiveWhatsApp}
+                      onChange={(e) => setAutoSendReceiveWhatsApp(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                  </label>
                   <div className="flex gap-3 pt-1">
                     <button onClick={() => setReceiveLot(null)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
                     <button
@@ -4459,6 +4629,93 @@ export default function ProductionPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Receiving Receipt Proof Modal */}
+        {printReceiveReceipt && (
+          <div className="fixed inset-0 z-[225] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <style jsx global>{`
+              @media print {
+                body * { visibility: hidden !important; }
+                #print-receive-sheet, #print-receive-sheet * { visibility: visible !important; }
+                #print-receive-sheet {
+                  position: fixed !important;
+                  left: 50% !important;
+                  top: 24px !important;
+                  transform: translateX(-50%) !important;
+                  width: 420px !important;
+                  max-width: 94vw !important;
+                  background: #ffffff !important;
+                  box-shadow: none !important;
+                  border: 1px solid #cbd5e1 !important;
+                }
+              }
+            `}</style>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 print:hidden" style={{ background: '#0a0e1a' }}>
+                <div className="text-xs sm:text-sm font-bold text-white">Receiving Receipt — {printReceiveReceipt.id}</div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => sendReceiveWhatsApp(printReceiveReceipt)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                  >
+                    <Send className="w-3 h-3" /> WhatsApp
+                  </button>
+                  <button
+                    onClick={() => downloadReceivePdf(printReceiveReceipt)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                  >
+                    <Download className="w-3 h-3" /> PDF
+                  </button>
+                  <button onClick={() => window.print()} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-slate-900 bg-white hover:bg-slate-100">
+                    <Printer className="w-3 h-3" /> Print
+                  </button>
+                  <button onClick={() => setPrintReceiveReceipt(null)} className="text-slate-400 hover:text-white ml-1"><X className="w-4 h-4" /></button>
+                </div>
+              </div>
+              <div id="print-receive-sheet" className="p-6 space-y-5 text-slate-900 bg-white">
+                <div className="text-center border-b pb-3" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="text-xs font-bold uppercase tracking-widest text-emerald-600">Job-Work Goods Receipt</div>
+                  <div className="text-lg font-black mt-0.5">RECEIVING SLIP</div>
+                  <div className="text-[11px] text-slate-500">Receipt No: <b className="font-mono">{printReceiveReceipt.id}</b> · Date: <b>{printReceiveReceipt.date}</b></div>
+                </div>
+                <div className="rounded-xl p-4 bg-slate-50 border space-y-2 text-xs" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Fabricator / Contractor:</span>
+                    <span className="font-black text-slate-900">{printReceiveReceipt.worker_name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Lot # / Design:</span>
+                    <span className="font-bold text-indigo-600">#{printReceiveReceipt.lot_no} ({printReceiveReceipt.code})</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Good Received:</span>
+                    <span className="font-black text-emerald-600">{printReceiveReceipt.good_recd} pcs</span>
+                  </div>
+                  {(printReceiveReceipt.rejection > 0 || printReceiveReceipt.shortage > 0) && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Rejection / Shortage:</span>
+                      <span className="font-bold text-rose-600">{printReceiveReceipt.rejection} Rej / {printReceiveReceipt.shortage} Short</span>
+                    </div>
+                  )}
+                  {printReceiveReceipt.notes && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Notes:</span>
+                      <span className="font-semibold text-slate-700">{printReceiveReceipt.notes}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center pt-2 border-t" style={{ borderColor: '#e2e8f0' }}>
+                    <span className="font-bold text-slate-700">Remaining Pending:</span>
+                    <span className="text-base font-black text-amber-600">{printReceiveReceipt.remaining_pending} pcs</span>
+                  </div>
+                </div>
+                <div className="flex justify-between pt-8 text-[11px] text-slate-500">
+                  <div className="border-t pt-1 px-4" style={{ borderColor: '#cbd5e1' }}>Fabricator Signature</div>
+                  <div className="border-t pt-1 px-4" style={{ borderColor: '#cbd5e1' }}>Warehouse Receiver</div>
+                </div>
+              </div>
             </div>
           </div>
         )}
