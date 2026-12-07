@@ -104,6 +104,7 @@ interface ContractorStat {
   role: string;
   tailor_count?: number;
   phone?: string;
+  pin?: string;
   total_pieces: number;
   total_given: number;
   total_received: number;
@@ -174,6 +175,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 
 export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
+  const isContractor = role === 'contractor';
   const [activeView, setActiveView] = useState<
     'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'assistant' | 'users'
   >('overview');
@@ -738,10 +740,21 @@ export default function ProductionPage() {
         fetch('/api/production/users').then((r) => r.json()),
         fetch('/api/production/fabric').then((r) => r.json()),
       ]);
-      if (lotsRes.success) setLots(lotsRes.lots);
+      const matchContractor = (item: any) =>
+        !user ||
+        user.role !== 'contractor' ||
+        item.id === user.contractorId ||
+        item.worker_id === user.contractorId ||
+        String(item.name || item.worker_name || '').toUpperCase() === String(user.contractorName || user.name || '').toUpperCase();
+
+      if (lotsRes.success) {
+        setLots(user?.role === 'contractor' ? (lotsRes.lots || []).filter(matchContractor) : lotsRes.lots);
+      }
       if (workersRes.success) {
-        setContractors(workersRes.workers);
-        setPayments(workersRes.payments || []);
+        const wList = workersRes.workers || [];
+        const pList = workersRes.payments || [];
+        setContractors(user?.role === 'contractor' ? wList.filter(matchContractor) : wList);
+        setPayments(user?.role === 'contractor' ? pList.filter(matchContractor) : pList);
       }
       if (prodsRes.success) setCustomProducts(prodsRes.products || []);
       if (usersRes.success) setErpUsers(usersRes.users || []);
@@ -1054,7 +1067,7 @@ export default function ProductionPage() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [user?.role, user?.contractorId]);
 
   const runOCR = async (imageSrc: string) => {
     if (!imageSrc) {
@@ -1731,7 +1744,10 @@ export default function ProductionPage() {
                 Job-Work Control
               </div>
             )}
-            {NAV_ITEMS.filter((item) => !(item as any).ownerOnly || role === 'owner').map((item) => {
+            {NAV_ITEMS.filter((item) => {
+              if (isContractor) return ['overview', 'list', 'wages'].includes(item.id);
+              return !(item as any).ownerOnly || role === 'owner';
+            }).map((item) => {
               const isActive = activeView === item.id;
               const Icon = item.icon;
               return (
@@ -1760,30 +1776,34 @@ export default function ProductionPage() {
               );
             })}
 
-            <div className="pt-4 pb-2">
-              <div className="border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }} />
-            </div>
+            {!isContractor && (
+              <>
+                <div className="pt-4 pb-2">
+                  <div className="border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }} />
+                </div>
 
-            {(!sidebarCollapsed || mobileMenuOpen) && (
-              <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest" style={{ color: '#374151' }}>
-                Other Modules
-              </div>
+                {(!sidebarCollapsed || mobileMenuOpen) && (
+                  <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-widest" style={{ color: '#374151' }}>
+                    Other Modules
+                  </div>
+                )}
+
+                {[
+                  { href: '/dispatch', label: 'Dispatch & Sales', icon: Truck },
+                ].map(({ href, label, icon: Icon }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="w-full flex items-center rounded-xl transition-all duration-150"
+                    style={{ padding: sidebarCollapsed && !mobileMenuOpen ? '10px 12px' : '9px 12px' }}
+                  >
+                    <Icon className="w-4 h-4 flex-shrink-0" style={{ color: '#6b7280' }} />
+                    {(!sidebarCollapsed || mobileMenuOpen) && <span className="ml-3 text-sm font-medium" style={{ color: '#9ca3af' }}>{label}</span>}
+                  </Link>
+                ))}
+              </>
             )}
-
-            {[
-              { href: '/dispatch', label: 'Dispatch & Sales', icon: Truck },
-            ].map(({ href, label, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full flex items-center rounded-xl transition-all duration-150"
-                style={{ padding: sidebarCollapsed && !mobileMenuOpen ? '10px 12px' : '9px 12px' }}
-              >
-                <Icon className="w-4 h-4 flex-shrink-0" style={{ color: '#6b7280' }} />
-                {(!sidebarCollapsed || mobileMenuOpen) && <span className="ml-3 text-sm font-medium" style={{ color: '#9ca3af' }}>{label}</span>}
-              </Link>
-            ))}
           </nav>
 
           <div className="px-3 py-4 border-t" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
@@ -1822,71 +1842,80 @@ export default function ProductionPage() {
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
               <div className="hidden lg:flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: '#fffbeb', color: '#d97706', border: '1px solid #fde68a' }}>
                 <Package className="w-3.5 h-3.5" />
-                {totalPendingPcs.toLocaleString('en-IN')} pcs with contractors
+                {totalPendingPcs.toLocaleString('en-IN')} pcs {isContractor ? 'pending' : 'with contractors'}
               </div>
-              <button
-                onClick={() => setShowFabricModal(true)}
-                className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Fabric Purchase</span>
-              </button>
-              {canPay && (
-                <button
-                  onClick={() => {
-                    if (contractors.length === 0) {
-                      showToast('Please add a contractor first!');
-                      setShowAddContractorModal(true);
-                      return;
-                    }
-                    const first = contractors[0];
-                    setSelectedContractorForPay(first);
-                    setPayAmount(first.pending_balance > 0 ? String(first.pending_balance) : '');
-                    setPayNotes('');
-                    setShowPayModal(true);
-                  }}
-                  className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                  style={{ background: 'linear-gradient(135deg,#f59e0b,#d97706)' }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Payment</span>
-                </button>
+              {isContractor ? (
+                <div className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{user?.name} · View-Only Portal</span>
+                </div>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setShowFabricModal(true)}
+                    className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                    style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Fabric Purchase</span>
+                  </button>
+                  {canPay && (
+                    <button
+                      onClick={() => {
+                        if (contractors.length === 0) {
+                          showToast('Please add a contractor first!');
+                          setShowAddContractorModal(true);
+                          return;
+                        }
+                        const first = contractors[0];
+                        setSelectedContractorForPay(first);
+                        setPayAmount(first.pending_balance > 0 ? String(first.pending_balance) : '');
+                        setPayNotes('');
+                        setShowPayModal(true);
+                      }}
+                      className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                      style={{ background: 'linear-gradient(135deg,#f59e0b,#d97706)' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Payment</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={openAddLotModal}
+                    className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Issue Lot</span>
+                  </button>
+                  <button
+                    onClick={() => openReceiveModal()}
+                    className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Receive</span>
+                  </button>
+                  <button
+                    onClick={handleExportFullPdf}
+                    className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                    style={{ background: 'linear-gradient(135deg,#e11d48,#be123c)' }}
+                    title="Export Full Dashboard Report (PDF)"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export PDF</span>
+                  </button>
+                  <button
+                    onClick={handleExportAllBackup}
+                    className="flex items-center gap-1 text-xs font-semibold px-2.5 sm:px-3 py-2 rounded-xl border transition hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb', color: '#475569' }}
+                    title="Export Full ERP Backup (JSON)"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Backup</span>
+                  </button>
+                </>
               )}
-              <button
-                onClick={openAddLotModal}
-                className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Issue Lot</span>
-              </button>
-              <button
-                onClick={() => openReceiveModal()}
-                className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Receive</span>
-              </button>
-              <button
-                onClick={handleExportFullPdf}
-                className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                style={{ background: 'linear-gradient(135deg,#e11d48,#be123c)' }}
-                title="Export Full Dashboard Report (PDF)"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export PDF</span>
-              </button>
-              <button
-                onClick={handleExportAllBackup}
-                className="flex items-center gap-1 text-xs font-semibold px-2.5 sm:px-3 py-2 rounded-xl border transition hover:bg-slate-50"
-                style={{ borderColor: '#e5e7eb', color: '#475569' }}
-                title="Export Full ERP Backup (JSON)"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Backup</span>
-              </button>
               <button
                 onClick={fetchData}
                 className="flex items-center gap-1 text-xs font-medium p-2 sm:px-3 sm:py-2 rounded-xl border transition hover:bg-slate-50"
@@ -1987,7 +2016,7 @@ export default function ProductionPage() {
               </div>
 
               {/* Cut-Only Unassigned Lots Banner */}
-              {lots.some(isCutOnlyLot) && (
+              {!isContractor && lots.some(isCutOnlyLot) && (
                 <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
@@ -2368,49 +2397,53 @@ export default function ProductionPage() {
                                 </span>
                               </td>
                               <td className="px-3 py-2.5">
-                                <div className="flex items-center gap-1.5">
-                                  {isCutOnlyLot(lot) ? (
-                                    <button
-                                      onClick={() => {
-                                        setAssignModalLot(lot);
-                                        setAssignContractorId(contractors[0]?.id || '');
-                                        setAssignDate(new Date().toISOString().slice(0, 10));
-                                        setAssignRate(String(lot.stitching_rate || 0));
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-amber-600 hover:bg-amber-700 whitespace-nowrap"
-                                    >
-                                      <Users className="w-3 h-3" /> Assign Worker
-                                    </button>
-                                  ) : pending > 0 ? (
-                                    <button
-                                      onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white"
-                                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                                    >
-                                      <Plus className="w-3 h-3" /> Receive
-                                    </button>
-                                  ) : (
-                                    <span className="text-[10px] text-emerald-600 font-bold">Done</span>
-                                  )}
-                                  {canEdit && (
-                                    <button
-                                      onClick={() => openEditLot(lot)}
-                                      title="Edit Lot / Receiving / Fabric"
-                                      className="p-1 rounded-lg text-indigo-600 hover:bg-indigo-50"
-                                    >
-                                      <Edit3 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                  {canDelete && (
-                                    <button
-                                      onClick={() => handleDeleteLot(lot.lot_no)}
-                                      title="Delete Lot (Owner/Authorized)"
-                                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
+                                {isContractor ? (
+                                  <span className="text-[10px] font-semibold text-slate-400">View Only</span>
+                                ) : (
+                                  <div className="flex items-center gap-1.5">
+                                    {isCutOnlyLot(lot) ? (
+                                      <button
+                                        onClick={() => {
+                                          setAssignModalLot(lot);
+                                          setAssignContractorId(contractors[0]?.id || '');
+                                          setAssignDate(new Date().toISOString().slice(0, 10));
+                                          setAssignRate(String(lot.stitching_rate || 0));
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-amber-600 hover:bg-amber-700 whitespace-nowrap"
+                                      >
+                                        <Users className="w-3 h-3" /> Assign Worker
+                                      </button>
+                                    ) : pending > 0 ? (
+                                      <button
+                                        onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white"
+                                        style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                      >
+                                        <Plus className="w-3 h-3" /> Receive
+                                      </button>
+                                    ) : (
+                                      <span className="text-[10px] text-emerald-600 font-bold">Done</span>
+                                    )}
+                                    {canEdit && (
+                                      <button
+                                        onClick={() => openEditLot(lot)}
+                                        title="Edit Lot / Receiving / Fabric"
+                                        className="p-1 rounded-lg text-indigo-600 hover:bg-indigo-50"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    {canDelete && (
+                                      <button
+                                        onClick={() => handleDeleteLot(lot.lot_no)}
+                                        title="Delete Lot (Owner/Authorized)"
+                                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-50"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </td>
                             </tr>
                           );
@@ -2653,7 +2686,14 @@ export default function ProductionPage() {
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="font-bold text-sm text-slate-900 truncate">{c.name}</div>
-                          <div className="text-xs text-slate-400">{c.hindi_name}</div>
+                          <div className="text-xs text-slate-400">
+                            {c.hindi_name}
+                            {!isContractor && c.pin && (
+                              <span className="ml-2 inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px]">
+                                PIN: {c.pin}
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: c.total_pending_pcs > 0 ? '#fffbeb' : '#f0fdf4', color: c.total_pending_pcs > 0 ? '#d97706' : '#16a34a' }}>
                           {c.total_pending_pcs > 0 ? `${c.total_pending_pcs} pcs pending` : 'All Received'}
@@ -2694,7 +2734,7 @@ export default function ProductionPage() {
                         <button onClick={() => { setPassbookContractor(c); setShowPassbookModal(true); }} className="flex-1 py-1.5 text-xs font-semibold rounded-xl border text-slate-600 hover:bg-slate-50" style={{ borderColor: '#e5e7eb' }}>
                           <BookOpen className="w-3 h-3 inline mr-1" />Passbook
                         </button>
-                        {c.total_pending_pcs > 0 && (
+                        {!isContractor && c.total_pending_pcs > 0 && (
                           <button
                             onClick={() => {
                               const firstPendingLot = lots.find(

@@ -28,33 +28,58 @@ export async function POST(req: Request) {
     }
 
     const matched = users.find((u: any) => String(u.pin) === cleanPin);
-    if (!matched) {
-      return NextResponse.json({ success: false, error: 'Invalid PIN. Please check with the Owner.' }, { status: 401 });
-    }
-    if (matched.active === false) {
-      return NextResponse.json({ success: false, error: 'This user account has been disabled by the Owner.' }, { status: 403 });
+    if (matched) {
+      if (matched.active === false) {
+        return NextResponse.json({ success: false, error: 'This user account has been disabled by the Owner.' }, { status: 403 });
+      }
+
+      const roleLabel =
+        matched.role === 'owner'
+          ? 'Owner & Admin'
+          : matched.role === 'staff'
+          ? 'Floor Supervisor'
+          : 'Production Manager';
+
+      return NextResponse.json({
+        success: true,
+        user: {
+          id: matched.id,
+          name: matched.name,
+          role: matched.role,
+          title: roleLabel,
+          canEdit: matched.role === 'owner' ? true : Boolean(matched.canEdit),
+          canDelete: matched.role === 'owner' ? true : Boolean(matched.canDelete),
+          canPay: matched.role === 'owner' ? true : Boolean(matched.canPay),
+          loginTime: new Date().toISOString(),
+        },
+      });
     }
 
-    const roleLabel =
-      matched.role === 'owner'
-        ? 'Owner & Admin'
-        : matched.role === 'staff'
-        ? 'Floor Supervisor'
-        : 'Production Manager';
+    // Check Contractors (View-Only Portal by Contractor PIN)
+    const workers = await readStore<any[]>('jobwork:workers', 'workers.json', []);
+    const matchedContractor =
+      workers.find((w: any) => w.pin && String(w.pin) === cleanPin) ||
+      (cleanPin === '3001' && workers.length > 0 ? workers[0] : null);
 
-    return NextResponse.json({
-      success: true,
-      user: {
-        id: matched.id,
-        name: matched.name,
-        role: matched.role,
-        title: roleLabel,
-        canEdit: matched.role === 'owner' ? true : Boolean(matched.canEdit),
-        canDelete: matched.role === 'owner' ? true : Boolean(matched.canDelete),
-        canPay: matched.role === 'owner' ? true : Boolean(matched.canPay),
-        loginTime: new Date().toISOString(),
-      },
-    });
+    if (matchedContractor) {
+      return NextResponse.json({
+        success: true,
+        user: {
+          id: matchedContractor.id,
+          name: matchedContractor.name,
+          role: 'contractor',
+          title: 'Job-Work Contractor (View Only)',
+          contractorId: matchedContractor.id,
+          contractorName: matchedContractor.name,
+          canEdit: false,
+          canDelete: false,
+          canPay: false,
+          loginTime: new Date().toISOString(),
+        },
+      });
+    }
+
+    return NextResponse.json({ success: false, error: 'Invalid PIN. Please check with the Owner.' }, { status: 401 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

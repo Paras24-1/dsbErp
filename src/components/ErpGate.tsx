@@ -187,6 +187,13 @@ export default function ErpGate({
                 <span>Manager PIN (2004)</span>
               </button>
             </div>
+            <button
+              onClick={() => handleQuickLogin('3001')}
+              className="w-full flex items-center justify-center space-x-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 py-2 px-3 rounded-xl text-xs font-bold transition"
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Contractor View-Only Demo (PIN 3001)</span>
+            </button>
           </div>
 
           {/* Back to Public Showroom */}
@@ -249,7 +256,7 @@ export default function ErpGate({
           <div className="flex items-center space-x-2 flex-shrink-0">
             <div className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full ${role === 'owner' ? 'bg-amber-400' : 'bg-emerald-400'} animate-pulse`} />
             <span className="font-extrabold text-slate-200 text-[11px] sm:text-xs">
-              {role === 'owner' ? '👑 OWNER' : '👔 MANAGER'}
+              {role === 'owner' ? '👑 OWNER' : role === 'contractor' ? '🧵 CONTRACTOR (VIEW ONLY)' : '👔 MANAGER'}
             </span>
             <span className="text-slate-500 hidden sm:inline">•</span>
             <span className="text-slate-400 hidden sm:inline">{user?.name}</span>

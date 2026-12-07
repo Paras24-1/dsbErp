@@ -2,13 +2,15 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-export type UserRole = 'owner' | 'manager' | 'staff' | null;
+export type UserRole = 'owner' | 'manager' | 'staff' | 'contractor' | null;
 
 export interface AuthUser {
   id?: string;
   name: string;
-  role: 'owner' | 'manager' | 'staff';
+  role: 'owner' | 'manager' | 'staff' | 'contractor';
   title: string;
+  contractorId?: string;
+  contractorName?: string;
   canEdit: boolean;
   canDelete: boolean;
   canPay: boolean;
@@ -42,7 +44,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed && (parsed.role === 'owner' || parsed.role === 'manager' || parsed.role === 'staff')) {
+        if (parsed && (parsed.role === 'owner' || parsed.role === 'manager' || parsed.role === 'staff' || parsed.role === 'contractor')) {
           setUser({
             ...parsed,
             canEdit: parsed.role === 'owner' ? true : Boolean(parsed.canEdit),

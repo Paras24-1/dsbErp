@@ -13,6 +13,22 @@ export async function GET() {
       readStore<any[]>(PAYMENTS_KEY, 'payments.json', []),
     ]);
 
+    // Ensure every contractor has a 4-digit View-Only Login PIN (3001, 3002, ...)
+    let pinUpdated = false;
+    const usedPins = new Set(workers.map((w: any) => String(w.pin || '')).filter(Boolean));
+    let nextPinNum = 3001;
+    for (const w of workers) {
+      if (!w.pin) {
+        while (usedPins.has(String(nextPinNum))) nextPinNum += 1;
+        w.pin = String(nextPinNum);
+        usedPins.add(w.pin);
+        pinUpdated = true;
+      }
+    }
+    if (pinUpdated) {
+      await writeStore(WORKERS_KEY, 'workers.json', workers);
+    }
+
     const workerStats = workers.map((w: any) => {
       const workerLots = lots.filter(
         (l: any) =>
@@ -72,6 +88,13 @@ export async function POST(req: Request) {
 
     if (body.action === 'add_contractor') {
       const workers = await readStore<any[]>(WORKERS_KEY, 'workers.json', []);
+      const usedPins = new Set(workers.map((w: any) => String(w.pin || '')).filter(Boolean));
+      let autoPin = String(body.pin || '').trim();
+      if (!autoPin) {
+        let p = 3001 + workers.length;
+        while (usedPins.has(String(p))) p += 1;
+        autoPin = String(p);
+      }
       const newContractor = {
         id: `C${String(workers.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`,
         name: (body.name || 'New Contractor').trim(),
@@ -79,6 +102,7 @@ export async function POST(req: Request) {
         role: 'Job-Work Contractor',
         tailor_count: Number(body.tailor_count) || 8,
         phone: body.phone || '',
+        pin: autoPin,
       };
       workers.push(newContractor);
       await writeStore(WORKERS_KEY, 'workers.json', workers);
