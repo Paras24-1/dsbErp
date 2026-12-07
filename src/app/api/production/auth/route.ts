@@ -57,9 +57,22 @@ export async function POST(req: Request) {
 
     // Check Contractors (View-Only Portal by Contractor PIN)
     const workers = await readStore<any[]>('jobwork:workers', 'workers.json', []);
-    const matchedContractor =
-      workers.find((w: any) => w.pin && String(w.pin) === cleanPin) ||
-      (cleanPin === '3001' && workers.length > 0 ? workers[0] : null);
+    let pinAssigned = false;
+    const usedPins = new Set(workers.map((w: any) => String(w.pin || '')).filter(Boolean));
+    let nextPinNum = 3001;
+    for (const w of workers) {
+      if (!w.pin) {
+        while (usedPins.has(String(nextPinNum))) nextPinNum += 1;
+        w.pin = String(nextPinNum);
+        usedPins.add(w.pin);
+        pinAssigned = true;
+      }
+    }
+    if (pinAssigned) {
+      const { writeStore } = await import('@/lib/storage');
+      await writeStore('jobwork:workers', 'workers.json', workers);
+    }
+    const matchedContractor = workers.find((w: any) => w.pin && String(w.pin) === cleanPin) || null;
 
     if (matchedContractor) {
       return NextResponse.json({

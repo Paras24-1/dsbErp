@@ -187,13 +187,22 @@ export default function ErpGate({
                 <span>Manager PIN (2004)</span>
               </button>
             </div>
-            <button
-              onClick={() => handleQuickLogin('3001')}
-              className="w-full flex items-center justify-center space-x-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 py-2 px-3 rounded-xl text-xs font-bold transition"
-            >
-              <UserCheck className="w-3.5 h-3.5" />
-              <span>Contractor View-Only Demo (PIN 3001)</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => handleQuickLogin('3001')}
+                className="flex items-center justify-center space-x-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 py-2 px-3 rounded-xl text-xs font-bold transition"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Pinky · View (3001)</span>
+              </button>
+              <button
+                onClick={() => handleQuickLogin('3002')}
+                className="flex items-center justify-center space-x-1.5 bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/30 text-teal-300 py-2 px-3 rounded-xl text-xs font-bold transition"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Mintu · View (3002)</span>
+              </button>
+            </div>
           </div>
 
           {/* Back to Public Showroom */}
