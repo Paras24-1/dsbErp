@@ -1993,8 +1993,10 @@ export default function ProductionPage() {
                 {[
                   { title: 'Job-Work Lots', desc: `${totalGivenPcs} given · ${totalReceivedPcs} recd · ${totalPendingPcs} pending`, icon: List, color: '#6366f1', bg: '#eef2ff', action: 'Track Lots', view: 'list' as const, badge: `${lots.length} lots` },
                   { title: 'Contractors', desc: `${contractors.length} contractors · ₹${totalWagesPending.toLocaleString('en-IN')} payment due`, icon: Wallet, color: '#f59e0b', bg: '#fffbeb', action: 'View Contractors', view: 'wages' as const, badge: 'Payments' },
-                  { title: 'Stage Board', desc: 'Visual flow: Issued → Partial Recd → Full Recd → Packed', icon: LayoutGrid, color: '#8b5cf6', bg: '#f5f3ff', action: 'Open Board', view: 'kanban' as const, badge: 'Kanban' },
-                  { title: 'AI Assistant', desc: 'Ask contractor pending pieces or payment balances instantly', icon: Bot, color: '#10b981', bg: '#f0fdf4', action: 'Ask AI', view: 'assistant' as const, badge: 'Live' },
+                  ...(!isContractor ? [
+                    { title: 'Stage Board', desc: 'Visual flow: Issued → Partial Recd → Full Recd → Packed', icon: LayoutGrid, color: '#8b5cf6', bg: '#f5f3ff', action: 'Open Board', view: 'kanban' as const, badge: 'Kanban' },
+                    { title: 'AI Assistant', desc: 'Ask contractor pending pieces or payment balances instantly', icon: Bot, color: '#10b981', bg: '#f0fdf4', action: 'Ask AI', view: 'assistant' as const, badge: 'Live' },
+                  ] : []),
                 ].map((c, i) => {
                   const Icon = c.icon;
                   return (
@@ -2096,24 +2098,28 @@ export default function ProductionPage() {
                             </td>
                             <td className="px-4 py-3 font-bold text-slate-800">₹{lot.wage_earned.toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3">
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white"
-                                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                                >
-                                  <Plus className="w-3 h-3" /> Receive Pcs
-                                </button>
-                                {canDelete && (
+                              {isContractor ? (
+                                <span className="text-[11px] font-semibold text-slate-400">View Only</span>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
                                   <button
-                                    onClick={() => handleDeleteLot(lot.lot_no)}
-                                    title="Delete Lot"
-                                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                                    onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white"
+                                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Plus className="w-3 h-3" /> Receive Pcs
                                   </button>
-                                )}
-                              </div>
+                                  {canDelete && (
+                                    <button
+                                      onClick={() => handleDeleteLot(lot.lot_no)}
+                                      title="Delete Lot"
+                                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </td>
                           </tr>
                         );
@@ -2632,13 +2638,15 @@ export default function ProductionPage() {
                   >
                     <Download className="w-3.5 h-3.5" /> Export CSV
                   </button>
-                  <button
-                    onClick={() => setShowAddContractorModal(true)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
-                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add Contractor
-                  </button>
+                  {!isContractor && (
+                    <button
+                      onClick={() => setShowAddContractorModal(true)}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Contractor
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
@@ -2662,9 +2670,11 @@ export default function ProductionPage() {
                   <Users className="w-10 h-10 text-indigo-400 mx-auto" />
                   <div className="text-sm font-bold text-slate-900">No Contractors Added Yet</div>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your job-work contractors (with their tailor team size, area, and phone) to start issuing lots and tracking balances.</p>
-                  <button onClick={() => setShowAddContractorModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
-                    <Plus className="w-4 h-4" /> Add Your First Contractor
-                  </button>
+                  {!isContractor && (
+                    <button onClick={() => setShowAddContractorModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                      <Plus className="w-4 h-4" /> Add Your First Contractor
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -3922,7 +3932,7 @@ export default function ProductionPage() {
         ════════════════════════════════════════════════════════════════════ */}
 
         {/* Receive / Reject / Shortage Modal */}
-        {receiveLot && (() => {
+        {!isContractor && receiveLot && (() => {
           const curPending = getPending(receiveLot);
           const qGood = Math.max(0, Number(receiveQtyInput) || 0);
           const qRej = Math.max(0, Number(receiveRejInput) || 0);
@@ -4426,7 +4436,7 @@ export default function ProductionPage() {
                         <span className="font-mono text-slate-600">{lot.code}</span>
                         <span className="text-slate-500 mr-auto">G: {getGiven(lot)} · R: {getReceived(lot)} · P: <b className="text-amber-600">{p}</b></span>
                         <span className="font-bold text-emerald-600">₹{lot.wage_earned.toLocaleString('en-IN')}</span>
-                        {p > 0 && (
+                        {!isContractor && p > 0 && (
                           <button
                             onClick={() => { setShowPassbookModal(false); openReceiveModal(lot); }}
                             className="px-2 py-1 rounded-lg text-[10px] font-bold text-white"
