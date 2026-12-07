@@ -71,10 +71,6 @@ export default function ErpGate({
     }
   };
 
-  const handleQuickLogin = (quickPin: string) => {
-    attemptLogin(quickPin);
-  };
-
   // If not authenticated, render the secure ERP Access Gate
   if (!isAuthenticated) {
     return (
@@ -166,45 +162,6 @@ export default function ErpGate({
             </button>
           </div>
 
-          {/* Quick Unlock for Owners & Managers */}
-          <div className="border-t border-slate-800/80 pt-5 space-y-2">
-            <p className="text-[11px] font-bold text-slate-400 text-center uppercase tracking-wider">
-              Authorized Quick Access
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => handleQuickLogin('1984')}
-                className="flex items-center justify-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 py-2 px-3 rounded-xl text-xs font-bold transition"
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>Owner PIN (1984)</span>
-              </button>
-              <button
-                onClick={() => handleQuickLogin('2004')}
-                className="flex items-center justify-center space-x-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 py-2 px-3 rounded-xl text-xs font-bold transition"
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Manager PIN (2004)</span>
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => handleQuickLogin('3001')}
-                className="flex items-center justify-center space-x-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 py-2 px-3 rounded-xl text-xs font-bold transition"
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Pinky · View (3001)</span>
-              </button>
-              <button
-                onClick={() => handleQuickLogin('3002')}
-                className="flex items-center justify-center space-x-1.5 bg-teal-500/10 hover:bg-teal-500/20 border border-teal-500/30 text-teal-300 py-2 px-3 rounded-xl text-xs font-bold transition"
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>Mintu · View (3002)</span>
-              </button>
-            </div>
-          </div>
-
           {/* Back to Public Showroom */}
           <div className="mt-6 text-center">
             <Link
@@ -237,7 +194,7 @@ export default function ErpGate({
             <button
               onClick={() => {
                 logout();
-                handleQuickLogin('1984');
+                attemptLogin('1984');
               }}
               className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 rounded-xl text-xs transition"
             >
