@@ -69,6 +69,17 @@ interface ProductionLot {
   date?: string;
 }
 
+interface DirectPurchase {
+  id: string;
+  date: string;
+  product_name: string;
+  supplier: string;
+  qty: number;
+  rate: number;
+  total_amount: number;
+  notes: string;
+}
+
 const NAV_ITEMS = [
   { id: 'inventory' as const, label: 'Inventory', icon: Package },
   { id: 'dispatch' as const, label: 'Party Dispatch', icon: Truck },
@@ -83,6 +94,7 @@ export default function DispatchPortalPage() {
   const [parties, setParties] = useState<Party[]>([]);
   const [ledger, setLedger] = useState<LedgerTxn[]>([]);
   const [lots, setLots] = useState<ProductionLot[]>([]);
+  const [directPurchases, setDirectPurchases] = useState<DirectPurchase[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [inventorySearch, setInventorySearch] = useState('');
@@ -95,10 +107,21 @@ export default function DispatchPortalPage() {
   const [newPartyCity, setNewPartyCity] = useState('');
   const [newPartyTransport, setNewPartyTransport] = useState('');
   const [dispatchProduct, setDispatchProduct] = useState('');
+  const [useCustomProduct, setUseCustomProduct] = useState(false);
   const [dispatchQty, setDispatchQty] = useState('');
   const [dispatchRate, setDispatchRate] = useState('');
   const [dispatchDate, setDispatchDate] = useState(new Date().toISOString().slice(0, 10));
   const [isCreatingChallan, setIsCreatingChallan] = useState(false);
+
+  // Direct Purchase (Ready Goods) Modal
+  const [showDirectPurchaseModal, setShowDirectPurchaseModal] = useState(false);
+  const [dpProduct, setDpProduct] = useState('');
+  const [dpSupplier, setDpSupplier] = useState('');
+  const [dpQty, setDpQty] = useState('');
+  const [dpRate, setDpRate] = useState('');
+  const [dpDate, setDpDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dpNotes, setDpNotes] = useState('');
+  const [isSavingDp, setIsSavingDp] = useState(false);
 
   // Printable Challan Modal
   const [activePrintChallan, setActivePrintChallan] = useState<Challan | null>(null);
@@ -128,6 +151,7 @@ export default function DispatchPortalPage() {
         setChallans(salesRes.data.challans || []);
         setParties(fetchedParties);
         setLedger(salesRes.data.accounting_ledger || []);
+        setDirectPurchases(salesRes.data.direct_purchases || []);
         if (!dispatchParty && fetchedParties.length > 0) {
           setDispatchParty(fetchedParties[0].name);
         }
@@ -146,7 +170,7 @@ export default function DispatchPortalPage() {
     fetchData();
   }, []);
 
-  // Build ready inventory from received job-work lots minus dispatched challans
+  // Build ready inventory from received job-work lots + direct ready-goods purchases minus dispatched challans
   const inventoryRows = useMemo(() => {
     const dispatchedByCode: Record<string, number> = {};
     challans.forEach((ch) => {
@@ -156,16 +180,51 @@ export default function DispatchPortalPage() {
       });
     });
 
-    const map: Record<string, { code: string; readyPcs: number; dispatchedPcs: number; availablePcs: number; lotsCount: number }> = {};
+    const map: Record<
+      string,
+      {
+        code: string;
+        factoryPcs: number;
+        directPcs: number;
+        readyPcs: number;
+        dispatchedPcs: number;
+        availablePcs: number;
+        lotsCount: number;
+      }
+    > = {};
+
+    const ensure = (code: string) => {
+      if (!map[code]) {
+        map[code] = {
+          code,
+          factoryPcs: 0,
+          directPcs: 0,
+          readyPcs: 0,
+          dispatchedPcs: dispatchedByCode[code] || 0,
+          availablePcs: 0,
+          lotsCount: 0,
+        };
+      }
+      return map[code];
+    };
+
     lots.forEach((l) => {
       const recd = Number(l.received_qty ?? l.pieces) || 0;
       if (recd <= 0) return;
       const code = (l.code || 'GENERAL').trim().toUpperCase();
-      if (!map[code]) {
-        map[code] = { code, readyPcs: 0, dispatchedPcs: dispatchedByCode[code] || 0, availablePcs: 0, lotsCount: 0 };
-      }
-      map[code].readyPcs += recd;
-      map[code].lotsCount += 1;
+      const row = ensure(code);
+      row.factoryPcs += recd;
+      row.readyPcs += recd;
+      row.lotsCount += 1;
+    });
+
+    directPurchases.forEach((dp) => {
+      const q = Number(dp.qty) || 0;
+      if (q <= 0) return;
+      const code = (dp.product_name || 'READY-GOODS').trim().toUpperCase();
+      const row = ensure(code);
+      row.directPcs += q;
+      row.readyPcs += q;
     });
 
     return Object.values(map)
@@ -174,7 +233,7 @@ export default function DispatchPortalPage() {
         availablePcs: Math.max(0, row.readyPcs - row.dispatchedPcs),
       }))
       .sort((a, b) => b.availablePcs - a.availablePcs);
-  }, [lots, challans]);
+  }, [lots, directPurchases, challans]);
 
   const filteredInventory = useMemo(() => {
     const q = inventorySearch.trim().toLowerCase();
@@ -275,6 +334,48 @@ export default function DispatchPortalPage() {
       showToast('Failed to dispatch product');
     } finally {
       setIsCreatingChallan(false);
+    }
+  };
+
+  const handleSaveDirectPurchase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const product = dpProduct.trim().toUpperCase();
+    const qty = Math.max(0, Number(dpQty) || 0);
+    const rate = Math.max(0, Number(dpRate) || 0);
+    if (!product || qty <= 0) {
+      showToast('Enter product code and quantity > 0');
+      return;
+    }
+    setIsSavingDp(true);
+    try {
+      const res = await fetch('/api/production/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_direct_purchase',
+          product_name: product,
+          supplier: dpSupplier.trim() || 'Direct Market Purchase',
+          qty,
+          rate,
+          date: dpDate,
+          notes: dpNotes.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Added ${qty} pcs of ${product} (Direct Purchase) to Inventory!`);
+        setShowDirectPurchaseModal(false);
+        setDpProduct('');
+        setDpSupplier('');
+        setDpQty('');
+        setDpRate('');
+        setDpNotes('');
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not save direct purchase');
+      }
+    } finally {
+      setIsSavingDp(false);
     }
   };
 
@@ -421,6 +522,14 @@ export default function DispatchPortalPage() {
             </div>
             <div className="flex items-center gap-2.5">
               <button
+                onClick={() => setShowDirectPurchaseModal(true)}
+                className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border transition hover:bg-slate-50"
+                style={{ borderColor: '#e5e7eb', color: '#0f172a' }}
+              >
+                <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                Direct Purchase (Ready Goods)
+              </button>
+              <button
                 onClick={() => setActiveView('dispatch')}
                 className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl text-white transition"
                 style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
@@ -498,7 +607,7 @@ export default function DispatchPortalPage() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr style={{ background: '#f9fafb' }}>
-                        {['Design / Product', 'Lots', 'Ready Pcs', 'Dispatched Pcs', 'Available Stock', 'Action'].map((h) => (
+                        {['Design / Product', 'Source', 'Ready / Purchased', 'Dispatched Pcs', 'Available Stock', 'Action'].map((h) => (
                           <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
                         ))}
                       </tr>
@@ -512,7 +621,21 @@ export default function DispatchPortalPage() {
                         filteredInventory.map((item) => (
                           <tr key={item.code} className="hover:bg-slate-50">
                             <td className="px-4 py-3 font-bold text-slate-900">{item.code}</td>
-                            <td className="px-4 py-3 text-slate-600">{item.lotsCount}</td>
+                            <td className="px-4 py-3">
+                              {item.factoryPcs > 0 && item.directPcs > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700">
+                                  Factory ({item.factoryPcs}) + Direct ({item.directPcs})
+                                </span>
+                              ) : item.directPcs > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
+                                  Direct Purchase
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                                  Factory ({item.lotsCount} lots)
+                                </span>
+                              )}
+                            </td>
                             <td className="px-4 py-3 font-semibold text-slate-700">{item.readyPcs.toLocaleString('en-IN')} pcs</td>
                             <td className="px-4 py-3 font-semibold text-indigo-600">{item.dispatchedPcs.toLocaleString('en-IN')} pcs</td>
                             <td className="px-4 py-3 font-black text-emerald-600">{item.availablePcs.toLocaleString('en-IN')} pcs</td>
@@ -520,6 +643,7 @@ export default function DispatchPortalPage() {
                               <button
                                 onClick={() => {
                                   setDispatchProduct(item.code);
+                                  setUseCustomProduct(false);
                                   setDispatchQty(item.availablePcs > 0 ? String(item.availablePcs) : '');
                                   setActiveView('dispatch');
                                 }}
@@ -529,6 +653,54 @@ export default function DispatchPortalPage() {
                                 <Truck className="w-3 h-3" /> Dispatch to Party
                               </button>
                             </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Direct Purchase Ready Goods Register */}
+              <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                <div className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#f3f4f6' }}>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">Direct Purchase Ready Goods ({directPurchases.length})</div>
+                    <div className="text-xs text-slate-500">Outside ready-made goods bought directly for warehouse stock</div>
+                  </div>
+                  <button
+                    onClick={() => setShowDirectPurchaseModal(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white"
+                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Direct Purchase
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr style={{ background: '#f9fafb' }}>
+                        {['Entry #', 'Date', 'Product / Design', 'Supplier', 'Qty (Pcs)', 'Rate', 'Total Cost', 'Notes'].map((h) => (
+                          <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {directPurchases.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-6 text-center text-slate-400">No direct ready-goods purchases recorded yet</td>
+                        </tr>
+                      ) : (
+                        directPurchases.map((dp) => (
+                          <tr key={dp.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-mono font-bold text-slate-800">{dp.id}</td>
+                            <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{dp.date}</td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{dp.product_name}</td>
+                            <td className="px-4 py-2.5 text-slate-700">{dp.supplier}</td>
+                            <td className="px-4 py-2.5 font-black text-emerald-600">{dp.qty} pcs</td>
+                            <td className="px-4 py-2.5">₹{dp.rate}</td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">₹{Number(dp.total_amount).toLocaleString('en-IN')}</td>
+                            <td className="px-4 py-2.5 text-slate-500">{dp.notes}</td>
                           </tr>
                         ))
                       )}
@@ -588,23 +760,41 @@ export default function DispatchPortalPage() {
                   </div>
 
                   <div>
-                    <label className="font-semibold text-slate-700 mb-1 block">Product / Design Code</label>
-                    <input
-                      required
-                      list="inventory-codes"
-                      value={dispatchProduct}
-                      onChange={(e) => setDispatchProduct(e.target.value)}
-                      placeholder="Select or type design code…"
-                      className="w-full px-3 py-2 rounded-xl border font-semibold"
-                      style={{ borderColor: '#e5e7eb' }}
-                    />
-                    <datalist id="inventory-codes">
-                      {inventoryRows.map((r) => (
-                        <option key={r.code} value={r.code}>
-                          {r.code} ({r.availablePcs} pcs available)
-                        </option>
-                      ))}
-                    </datalist>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-semibold text-slate-700">Product / Design Code</label>
+                      <button
+                        type="button"
+                        onClick={() => setUseCustomProduct((v) => !v)}
+                        className="text-[11px] font-bold text-indigo-600 hover:underline"
+                      >
+                        {useCustomProduct ? 'Select from Stock' : '+ Custom Code'}
+                      </button>
+                    </div>
+                    {useCustomProduct || inventoryRows.length === 0 ? (
+                      <input
+                        required
+                        value={dispatchProduct}
+                        onChange={(e) => setDispatchProduct(e.target.value)}
+                        placeholder="Type design / product code…"
+                        className="w-full px-3 py-2 rounded-xl border font-semibold"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    ) : (
+                      <select
+                        required
+                        value={dispatchProduct}
+                        onChange={(e) => setDispatchProduct(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        <option value="">— Select Product from Stock —</option>
+                        {inventoryRows.map((r) => (
+                          <option key={r.code} value={r.code}>
+                            {r.code} ({r.availablePcs} pcs available)
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -998,6 +1188,106 @@ export default function DispatchPortalPage() {
                   </button>
                   <button type="submit" className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                     Save Credit Entry
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Direct Purchase (Ready Goods) Modal */}
+        {showDirectPurchaseModal && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Direct Purchase (Ready Goods)</div>
+                  <div className="text-xs text-emerald-300">Add ready-made goods bought from outside directly into Inventory</div>
+                </div>
+                <button onClick={() => setShowDirectPurchaseModal(false)}>
+                  <X className="w-4 h-4 text-slate-400 hover:text-white" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveDirectPurchase} className="p-5 space-y-3.5 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Product / Design Code</label>
+                  <input
+                    required
+                    value={dpProduct}
+                    onChange={(e) => setDpProduct(e.target.value)}
+                    placeholder="e.g. READY-JACKET-201"
+                    className="w-full px-3 py-2 rounded-xl border font-semibold"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Supplier / Seller Name</label>
+                  <input
+                    value={dpSupplier}
+                    onChange={(e) => setDpSupplier(e.target.value)}
+                    placeholder="e.g. Jain Wholesale Market"
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Qty (Pcs)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={dpQty}
+                      onChange={(e) => setDpQty(e.target.value)}
+                      placeholder="100"
+                      className="w-full px-3 py-2 rounded-xl border font-bold"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Rate (₹/pc)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={dpRate}
+                      onChange={(e) => setDpRate(e.target.value)}
+                      placeholder="250"
+                      className="w-full px-3 py-2 rounded-xl border font-bold"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Date</label>
+                    <input
+                      type="date"
+                      value={dpDate}
+                      onChange={(e) => setDpDate(e.target.value)}
+                      className="w-full px-2 py-2 rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Notes</label>
+                  <input
+                    value={dpNotes}
+                    onChange={(e) => setDpNotes(e.target.value)}
+                    placeholder="Bill #, size mix, etc."
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowDirectPurchaseModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingDp}
+                    className="flex-1 py-2.5 rounded-xl text-white font-bold disabled:opacity-50"
+                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                  >
+                    {isSavingDp ? 'Saving…' : 'Add to Inventory'}
                   </button>
                 </div>
               </form>

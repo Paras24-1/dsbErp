@@ -3,10 +3,12 @@ import { readStore, writeStore } from '@/lib/storage';
 
 const SALES_KEY = 'jobwork:sales';
 const SALES_FILE = 'sales_dispatch.json';
-const DEFAULT_SALES = { orders: [], challans: [], parties: [], accounting_ledger: [] };
+const DEFAULT_SALES = { orders: [], challans: [], parties: [], accounting_ledger: [], direct_purchases: [] };
 
 async function getData() {
-  return await readStore<any>(SALES_KEY, SALES_FILE, DEFAULT_SALES);
+  const data = await readStore<any>(SALES_KEY, SALES_FILE, DEFAULT_SALES);
+  if (!Array.isArray(data.direct_purchases)) data.direct_purchases = [];
+  return data;
 }
 
 async function saveData(data: any) {
@@ -135,6 +137,34 @@ export async function POST(req: Request) {
       updatePartyBalances(data);
       await saveData(data);
       return NextResponse.json({ success: true, ledgerEntry });
+    }
+
+    if (action === 'add_direct_purchase') {
+      const qty = Math.max(0, Number(body.qty) || 0);
+      const rate = Math.max(0, Number(body.rate) || 0);
+      const productName = String(body.product_name || '').trim().toUpperCase();
+      if (!productName || qty <= 0) {
+        return NextResponse.json({ success: false, error: 'Product name and quantity > 0 are required' }, { status: 400 });
+      }
+      const entry = {
+        id: `DP-${Date.now().toString().slice(-5)}`,
+        date: body.date || new Date().toISOString().slice(0, 10),
+        product_name: productName,
+        supplier: String(body.supplier || 'Direct Market Purchase').trim(),
+        qty,
+        rate,
+        total_amount: qty * rate,
+        notes: String(body.notes || 'Ready goods purchased directly for warehouse').trim(),
+      };
+      data.direct_purchases.unshift(entry);
+      await saveData(data);
+      return NextResponse.json({ success: true, direct_purchase: entry });
+    }
+
+    if (action === 'delete_direct_purchase') {
+      data.direct_purchases = data.direct_purchases.filter((d: any) => d.id !== body.id);
+      await saveData(data);
+      return NextResponse.json({ success: true });
     }
 
     return NextResponse.json({ success: false, error: 'Invalid action' }, { status: 400 });
