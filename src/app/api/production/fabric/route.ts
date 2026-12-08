@@ -61,9 +61,28 @@ export async function GET() {
         .filter((p: any) => p.fabric_id === f.id)
         .reduce((sum: number, p: any) => sum + (Number(p.amount) || 0), 0);
 
+      const creditDays = Number(f.credit_days) || 30;
+      let dueDate = f.due_date || '';
+      if (!dueDate && f.date) {
+        const d = new Date(f.date);
+        if (!Number.isNaN(d.getTime())) {
+          d.setDate(d.getDate() + creditDays);
+          dueDate = d.toISOString().slice(0, 10);
+        }
+      }
+      const todayMs = new Date(new Date().toISOString().slice(0, 10)).getTime();
+      const dueMs = dueDate ? new Date(dueDate).getTime() : todayMs;
+      const daysOverdue = Math.floor((todayMs - dueMs) / (1000 * 60 * 60 * 24));
+      const purchaseMs = f.date ? new Date(f.date).getTime() : todayMs;
+      const daysSincePurchase = Math.max(0, Math.floor((todayMs - purchaseMs) / (1000 * 60 * 60 * 24)));
+
       return {
         ...f,
         unit: f.unit || 'mtr',
+        credit_days: creditDays,
+        due_date: dueDate,
+        days_overdue: daysOverdue,
+        days_since_purchase: daysSincePurchase,
         purchased_mtr: purchasedMtr,
         gr_qty: grQty,
         gr_amount: grAmount,
@@ -184,10 +203,22 @@ export async function POST(req: Request) {
     const purchased = Number(body.purchased_mtr) || 0;
     const rate = Number(body.rate_per_mtr) || 0;
     const unit = ['mtr', 'kg', 'yards'].includes(body.unit) ? body.unit : 'mtr';
+    const purchaseDate = body.date || new Date().toISOString().slice(0, 10);
+    const creditDays = Math.max(0, Number(body.credit_days ?? 30) || 0);
+    let dueDate = (body.due_date || '').trim();
+    if (!dueDate) {
+      const d = new Date(purchaseDate);
+      if (!Number.isNaN(d.getTime())) {
+        d.setDate(d.getDate() + creditDays);
+        dueDate = d.toISOString().slice(0, 10);
+      }
+    }
 
     const newFabric = {
       id: `FAB-${Date.now().toString().slice(-5)}`,
-      date: body.date || new Date().toISOString().slice(0, 10),
+      date: purchaseDate,
+      due_date: dueDate,
+      credit_days: creditDays,
       fabric_name: (body.fabric_name || 'Fabric Roll').trim(),
       supplier: (body.supplier || '').trim(),
       supplier_id: body.supplier_id || '',

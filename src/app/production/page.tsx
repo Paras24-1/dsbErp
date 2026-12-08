@@ -10,7 +10,7 @@ import {
   LayoutGrid, List, BarChart3, Sparkles, Check, X, Bot, Package,
   Store, Menu, IndianRupee, Hash, Gauge, Truck, BookOpen, Wallet,
   ArrowRight, Plus, Users, Calendar, Printer, Shirt, Trash2, Edit3,
-  ShieldCheck, Eye, EyeOff, Download
+  ShieldCheck, Eye, EyeOff, Download, AlertTriangle
 } from 'lucide-react';
 
 interface LotRow {
@@ -63,6 +63,10 @@ interface FabricBatch {
   total_cost: number;
   paid_amount?: number;
   balance_due?: number;
+  credit_days?: number;
+  due_date?: string;
+  days_overdue?: number;
+  days_since_purchase?: number;
   notes: string;
   lots_used?: Array<{ lot_no: number; contractor: string; mtr: number; date: string }>;
 }
@@ -394,12 +398,17 @@ export default function ProductionPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   // Fabric Stock Modal & Fabric Supplier Payment Modal
+  const [fabricSubTab, setFabricSubTab] = useState<'all' | 'register' | 'pending_payment' | 'in_stock' | 'gr_register'>('all');
+  const [fabRegVendorFilter, setFabRegVendorFilter] = useState<string>('ALL');
+  const [fabRegDateSort, setFabRegDateSort] = useState<'desc' | 'asc'>('desc');
   const [showFabricModal, setShowFabricModal] = useState(false);
   const [fabName, setFabName] = useState('');
   const [fabSupplier, setFabSupplier] = useState('');
   const [fabUnit, setFabUnit] = useState<'mtr' | 'kg' | 'yards'>('mtr');
   const [fabPurchasedMtr, setFabPurchasedMtr] = useState('');
   const [fabRatePerMtr, setFabRatePerMtr] = useState('');
+  const [fabDate, setFabDate] = useState(new Date().toISOString().slice(0, 10));
+  const [fabCreditDays, setFabCreditDays] = useState('30');
   const [fabNotes, setFabNotes] = useState('');
   const [payFabricTarget, setPayFabricTarget] = useState<FabricBatch | null>(null);
   const [payFabricAmount, setPayFabricAmount] = useState('');
@@ -1021,6 +1030,8 @@ export default function ProductionPage() {
           unit: fabUnit,
           purchased_mtr: Number(fabPurchasedMtr) || 0,
           rate_per_mtr: Number(fabRatePerMtr) || 0,
+          date: fabDate,
+          credit_days: Number(fabCreditDays) || 30,
           notes: fabNotes,
         }),
       });
@@ -1036,6 +1047,7 @@ export default function ProductionPage() {
         setFabUnit('mtr');
         setFabPurchasedMtr('');
         setFabRatePerMtr('');
+        setFabCreditDays('30');
         setFabNotes('');
         showToast(`Added ${json.fabric.purchased_mtr} ${json.fabric.unit || 'mtr'} of ${json.fabric.fabric_name} to stock!`);
         await fetchData();
@@ -1061,6 +1073,15 @@ export default function ProductionPage() {
     requireActionPassword(`Delete Fabric: ${name}`, async () => {
       await fetch(`/api/production/fabric?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       showToast(`Deleted fabric ${name}`);
+      await fetchData();
+    });
+  };
+
+  const handleDeleteFabricGr = (grId: string, label: string) => {
+    if (!canDelete) return;
+    requireActionPassword(`Delete GR Entry: ${label}`, async () => {
+      await fetch(`/api/production/fabric?gr_id=${encodeURIComponent(grId)}`, { method: 'DELETE' });
+      showToast(`Deleted GR entry ${grId}`);
       await fetchData();
     });
   };
@@ -2959,7 +2980,41 @@ export default function ProductionPage() {
           {/* ══════════════════════════════════════════════════════════════════
               VIEW: FABRIC STOCK & LOT CONSUMPTION
           ══════════════════════════════════════════════════════════════════ */}
-          {!loading && activeView === 'fabric' && (
+          {!loading && activeView === 'fabric' && (() => {
+            const getFabBalance = (f: FabricBatch) =>
+              Number(f.balance_due ?? ((Number(f.total_cost) || 0) - (Number(f.paid_amount) || 0)));
+            const pendingPaymentFabrics = fabrics
+              .filter((f) => getFabBalance(f) > 0)
+              .sort((a, b) => (b.days_overdue ?? 0) - (a.days_overdue ?? 0));
+            const inStockFabrics = fabrics
+              .filter((f) => (Number(f.remaining_mtr) || 0) > 0)
+              .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+            const registerVendorOptions = Array.from(
+              new Set([
+                ...fabricVendors.map((v) => v.name.trim()),
+                ...fabrics.map((f) => (f.supplier || '').trim()).filter(Boolean),
+              ])
+            ).sort((a, b) => a.localeCompare(b));
+            const registerRows = fabrics
+              .filter((f) =>
+                fabRegVendorFilter === 'ALL'
+                  ? true
+                  : (f.supplier || '').trim().toLowerCase() === fabRegVendorFilter.trim().toLowerCase()
+              )
+              .sort((a, b) =>
+                fabRegDateSort === 'desc'
+                  ? (b.date || '').localeCompare(a.date || '')
+                  : (a.date || '').localeCompare(b.date || '')
+              );
+            const grRows = [...fabricGrs]
+              .filter((g) =>
+                fabRegVendorFilter === 'ALL'
+                  ? true
+                  : (g.supplier || '').trim().toLowerCase() === fabRegVendorFilter.trim().toLowerCase()
+              )
+              .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+            return (
             <div className="px-6 pb-8 pt-4 space-y-5">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 {[
@@ -2973,6 +3028,33 @@ export default function ProductionPage() {
                     <div className="text-xl font-black mt-1" style={{ color: s.color }}>{s.value}</div>
                   </div>
                 ))}
+              </div>
+
+              {/* Fabric Sub-Tabs */}
+              <div className="flex flex-wrap items-center gap-2 border-b pb-3" style={{ borderColor: '#e5e7eb' }}>
+                {[
+                  { id: 'all' as const, label: `All Batches (${fabrics.length})` },
+                  { id: 'register' as const, label: 'Purchase Register' },
+                  { id: 'pending_payment' as const, label: `Pending Payment (${pendingPaymentFabrics.length})` },
+                  { id: 'in_stock' as const, label: `Fabric In Stock (${inStockFabrics.length})` },
+                  { id: 'gr_register' as const, label: `GR Register (${fabricGrs.length})` },
+                ].map((tab) => {
+                  const active = fabricSubTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setFabricSubTab(tab.id)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                        active
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'bg-white border text-slate-600 hover:bg-slate-50'
+                      }`}
+                      style={!active ? { borderColor: '#e5e7eb' } : undefined}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3020,6 +3102,344 @@ export default function ProductionPage() {
                 </div>
               </div>
 
+              {/* SUB-TAB: PURCHASE REGISTER (Date-wise & Vendor-wise) */}
+              {fabricSubTab === 'register' && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#f3f4f6' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        Fabric Purchase Register {fabRegVendorFilter !== 'ALL' ? `— ${fabRegVendorFilter}` : '(All Vendors · Date-wise)'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {fabRegVendorFilter === 'ALL'
+                          ? 'Showing all vendors sorted by purchase date'
+                          : `Showing only ${fabRegVendorFilter} purchases`}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={fabRegVendorFilter}
+                        onChange={(e) => setFabRegVendorFilter(e.target.value)}
+                        className="px-3 py-1.5 rounded-xl border text-xs font-bold bg-white text-slate-700"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        <option value="ALL">All Vendors (Date-wise)</option>
+                        {registerVendorOptions.map((vName) => (
+                          <option key={vName} value={vName}>{vName} (Vendor Register)</option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={() => setFabRegDateSort((s) => (s === 'desc' ? 'asc' : 'desc'))}
+                        className="px-3 py-1.5 rounded-xl border text-xs font-semibold bg-white text-slate-700 hover:bg-slate-50"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        Date: {fabRegDateSort === 'desc' ? 'Newest First' : 'Oldest First'}
+                      </button>
+                      {fabRegVendorFilter !== 'ALL' && (
+                        <button
+                          onClick={() => setFabRegVendorFilter('ALL')}
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100"
+                        >
+                          Show All Vendors
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {fabRegVendorFilter !== 'ALL' && (
+                    <div className="px-5 py-3 bg-indigo-50/60 border-b flex flex-wrap items-center gap-5 text-xs" style={{ borderColor: '#e0e7ff' }}>
+                      <span>Vendor: <b className="text-indigo-900">{fabRegVendorFilter}</b></span>
+                      <span>Bills: <b>{registerRows.length}</b></span>
+                      <span>Purchased: <b>{registerRows.reduce((s, f) => s + (Number(f.purchased_mtr) || 0), 0).toLocaleString('en-IN')}</b></span>
+                      <span>GR: <b className="text-rose-600">{registerRows.reduce((s, f) => s + (Number(f.gr_qty) || 0), 0).toLocaleString('en-IN')}</b></span>
+                      <span>Net Bill: <b>₹{registerRows.reduce((s, f) => s + (Number(f.total_cost) || 0), 0).toLocaleString('en-IN')}</b></span>
+                      <span>Paid: <b className="text-emerald-600">₹{registerRows.reduce((s, f) => s + (Number(f.paid_amount) || 0), 0).toLocaleString('en-IN')}</b></span>
+                      <span>Due: <b className="text-amber-600">₹{Math.max(0, registerRows.reduce((s, f) => s + getFabBalance(f), 0)).toLocaleString('en-IN')}</b></span>
+                    </div>
+                  )}
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Date', 'Batch', 'Vendor', 'Fabric', 'Purchased', 'GR', 'Net Qty', 'Rate', 'Net Bill', 'Paid', 'Balance', 'Due Date', 'Action'].map((h) => (
+                            <th key={h} className="px-3 py-2.5 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {registerRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={13} className="px-4 py-8 text-center text-slate-400">No fabric purchases found for this filter</td>
+                          </tr>
+                        ) : (
+                          registerRows.map((f) => {
+                            const due = getFabBalance(f);
+                            return (
+                              <tr key={f.id} className="hover:bg-slate-50">
+                                <td className="px-3 py-2.5 whitespace-nowrap text-slate-600 font-medium">{f.date}</td>
+                                <td className="px-3 py-2.5 font-mono font-bold text-slate-800">{f.id}</td>
+                                <td className="px-3 py-2.5">
+                                  <button
+                                    onClick={() => setFabRegVendorFilter(f.supplier || 'Unassigned')}
+                                    className="font-bold text-indigo-700 hover:underline text-left"
+                                  >
+                                    {f.supplier || '—'}
+                                  </button>
+                                </td>
+                                <td className="px-3 py-2.5 font-semibold text-slate-900">{f.fabric_name}</td>
+                                <td className="px-3 py-2.5">{f.purchased_mtr} {f.unit || 'mtr'}</td>
+                                <td className="px-3 py-2.5 text-rose-600 font-semibold">{(f.gr_qty || 0) > 0 ? `-${f.gr_qty}` : '0'}</td>
+                                <td className="px-3 py-2.5 font-bold text-slate-800">{f.net_purchased_mtr ?? f.purchased_mtr}</td>
+                                <td className="px-3 py-2.5">₹{f.rate_per_mtr}</td>
+                                <td className="px-3 py-2.5 font-bold text-slate-900">₹{(Number(f.total_cost) || 0).toLocaleString('en-IN')}</td>
+                                <td className="px-3 py-2.5 font-bold text-emerald-600">₹{(Number(f.paid_amount) || 0).toLocaleString('en-IN')}</td>
+                                <td className="px-3 py-2.5 font-black" style={{ color: due > 0 ? '#f59e0b' : '#10b981' }}>
+                                  ₹{Math.max(0, due).toLocaleString('en-IN')}
+                                </td>
+                                <td className="px-3 py-2.5 whitespace-nowrap text-slate-500">{f.due_date || '—'}</td>
+                                <td className="px-3 py-2.5">
+                                  <div className="flex items-center gap-1.5">
+                                    {canPay && (
+                                      <button
+                                        onClick={() => {
+                                          setPayFabricTarget(f);
+                                          setFabPayModalTab('pay');
+                                          setPayFabricAmount(due > 0 ? String(due) : '');
+                                          setPayFabricNotes('');
+                                        }}
+                                        className="px-2 py-1 rounded-lg text-[10px] font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                                      >
+                                        Pay / GR
+                                      </button>
+                                    )}
+                                    {canDelete && (
+                                      <button
+                                        onClick={() => handleDeleteFabric(f.id, f.fabric_name)}
+                                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-50"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB: PENDING PAYMENT */}
+              {fabricSubTab === 'pending_payment' && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b bg-amber-50/70 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: '#fde68a' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Pending Fabric Payments ({pendingPaymentFabrics.length})</div>
+                      <div className="text-[11px] text-amber-800">Only unpaid / partially paid bills with due date and days count</div>
+                    </div>
+                    <div className="text-xs font-black text-amber-700">
+                      Total Pending: ₹{pendingPaymentFabrics.reduce((s, f) => s + getFabBalance(f), 0).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Purchase Date', 'Due Date', 'Age / Overdue', 'Vendor', 'Fabric', 'Net Bill', 'Paid', 'Pending Balance', 'Action'].map((h) => (
+                            <th key={h} className="px-4 py-2.5 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pendingPaymentFabrics.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="px-4 py-8 text-center text-emerald-600 font-semibold">All fabric vendor payments are cleared!</td>
+                          </tr>
+                        ) : (
+                          pendingPaymentFabrics.map((f) => {
+                            const due = getFabBalance(f);
+                            const overdue = f.days_overdue ?? 0;
+                            const age = f.days_since_purchase ?? 0;
+                            return (
+                              <tr key={f.id} className="hover:bg-slate-50">
+                                <td className="px-4 py-3 whitespace-nowrap text-slate-600">{f.date}</td>
+                                <td className="px-4 py-3 whitespace-nowrap font-bold text-slate-900">{f.due_date || '—'}</td>
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  {overdue > 0 ? (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-100 text-rose-700">
+                                      {overdue} days overdue ({age} days)
+                                    </span>
+                                  ) : (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                                      {age} days · {Math.abs(overdue)} days left
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 font-bold text-slate-800">{f.supplier || '—'}</td>
+                                <td className="px-4 py-3 font-semibold text-slate-900">{f.fabric_name}</td>
+                                <td className="px-4 py-3 font-semibold">₹{(Number(f.total_cost) || 0).toLocaleString('en-IN')}</td>
+                                <td className="px-4 py-3 font-semibold text-emerald-600">₹{(Number(f.paid_amount) || 0).toLocaleString('en-IN')}</td>
+                                <td className="px-4 py-3 font-black text-amber-600">₹{due.toLocaleString('en-IN')}</td>
+                                <td className="px-4 py-3">
+                                  {canPay && (
+                                    <button
+                                      onClick={() => {
+                                        setPayFabricTarget(f);
+                                        setFabPayModalTab('pay');
+                                        setPayFabricAmount(String(due));
+                                        setPayFabricNotes('');
+                                      }}
+                                      className="px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
+                                      style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+                                    >
+                                      Pay Now
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB: FABRIC IN STOCK (Unused Purchased Fabric - Paid & Unpaid) */}
+              {fabricSubTab === 'in_stock' && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b bg-emerald-50/60 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: '#a7f3d0' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Fabric In Stock — Unused Purchased Fabric ({inStockFabrics.length})</div>
+                      <div className="text-[11px] text-emerald-800">Shows only purchased fabric with unused stock remaining (both Paid &amp; Unpaid)</div>
+                    </div>
+                    <div className="text-xs font-black text-emerald-700">
+                      Total Unused Qty: {inStockFabrics.reduce((s, f) => s + (Number(f.remaining_mtr) || 0), 0).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Date', 'Batch', 'Fabric Name', 'Vendor', 'Purchased', 'GR', 'Consumed', 'Unused In Stock', 'Rate', 'Stock Value', 'Payment Status'].map((h) => (
+                            <th key={h} className="px-3 py-2.5 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {inStockFabrics.length === 0 ? (
+                          <tr>
+                            <td colSpan={11} className="px-4 py-8 text-center text-slate-400">No unused fabric currently in stock</td>
+                          </tr>
+                        ) : (
+                          inStockFabrics.map((f) => {
+                            const due = getFabBalance(f);
+                            const isPaid = due <= 0;
+                            const u = f.unit || 'mtr';
+                            const stockVal = Math.round((Number(f.remaining_mtr) || 0) * (Number(f.rate_per_mtr) || 0));
+                            return (
+                              <tr key={f.id} className="hover:bg-slate-50">
+                                <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{f.date}</td>
+                                <td className="px-3 py-2.5 font-mono font-bold text-slate-800">{f.id}</td>
+                                <td className="px-3 py-2.5 font-bold text-slate-900">{f.fabric_name}</td>
+                                <td className="px-3 py-2.5 text-slate-700">{f.supplier || '—'}</td>
+                                <td className="px-3 py-2.5">{f.purchased_mtr} {u}</td>
+                                <td className="px-3 py-2.5 text-rose-600">{(f.gr_qty || 0) > 0 ? `-${f.gr_qty}` : '0'}</td>
+                                <td className="px-3 py-2.5 text-amber-600 font-semibold">{f.consumed_mtr} {u}</td>
+                                <td className="px-3 py-2.5 font-black text-emerald-700">{f.remaining_mtr} {u}</td>
+                                <td className="px-3 py-2.5">₹{f.rate_per_mtr}/{u}</td>
+                                <td className="px-3 py-2.5 font-bold text-slate-900">₹{stockVal.toLocaleString('en-IN')}</td>
+                                <td className="px-3 py-2.5">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                                    {isPaid ? 'Paid' : `Unpaid (₹${due.toLocaleString('en-IN')})`}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB: GR REGISTER (Only Goods Return Fabric) */}
+              {fabricSubTab === 'gr_register' && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b bg-rose-50/60 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#fecdd3' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Fabric GR Register — Goods Return ({grRows.length})</div>
+                      <div className="text-[11px] text-rose-700">Only fabric returned (GR) to suppliers</div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <select
+                        value={fabRegVendorFilter}
+                        onChange={(e) => setFabRegVendorFilter(e.target.value)}
+                        className="px-3 py-1.5 rounded-xl border text-xs font-bold bg-white text-slate-700"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        <option value="ALL">All Vendors</option>
+                        {registerVendorOptions.map((vName) => (
+                          <option key={vName} value={vName}>{vName}</option>
+                        ))}
+                      </select>
+                      <span className="text-xs font-black text-rose-700">
+                        Total GR: {grRows.reduce((s, g) => s + (Number(g.gr_qty) || 0), 0).toLocaleString('en-IN')} · ₹{grRows.reduce((s, g) => s + (Number(g.gr_amount) || 0), 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['GR #', 'Date', 'Vendor', 'Fabric Name', 'Batch ID', 'GR Qty', 'GR Amount', 'Notes', 'Action'].map((h) => (
+                            <th key={h} className="px-4 py-2.5 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {grRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="px-4 py-8 text-center text-slate-400">No GR (Goods Return) entries recorded yet</td>
+                          </tr>
+                        ) : (
+                          grRows.map((g) => (
+                            <tr key={g.id} className="hover:bg-slate-50">
+                              <td className="px-4 py-3 font-mono font-bold text-slate-800">{g.id}</td>
+                              <td className="px-4 py-3 whitespace-nowrap text-slate-600">{g.date}</td>
+                              <td className="px-4 py-3 font-bold text-slate-800">{g.supplier || '—'}</td>
+                              <td className="px-4 py-3 font-semibold text-slate-900">{g.fabric_name}</td>
+                              <td className="px-4 py-3 font-mono text-slate-500">{g.fabric_id}</td>
+                              <td className="px-4 py-3 font-black text-rose-600">-{g.gr_qty} {g.unit || 'mtr'}</td>
+                              <td className="px-4 py-3 font-bold text-rose-700">₹{(Number(g.gr_amount) || 0).toLocaleString('en-IN')}</td>
+                              <td className="px-4 py-3 text-slate-600">{g.notes}</td>
+                              <td className="px-4 py-3">
+                                {canDelete && (
+                                  <button
+                                    onClick={() => handleDeleteFabricGr(g.id, `${g.fabric_name} (${g.gr_qty} ${g.unit || 'mtr'})`)}
+                                    className="p-1.5 rounded-xl border text-rose-500 hover:bg-rose-50"
+                                    style={{ borderColor: '#fecdd3' }}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB: ALL BATCHES & PAYMENTS */}
+              {fabricSubTab === 'all' && (
+              <>
               {/* Saved Fabric Vendor Ledger */}
               {(() => {
                 const vendorLedgerMap: Record<string, {
@@ -3090,7 +3510,7 @@ export default function ProductionPage() {
                     <div className="px-5 py-3.5 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: '#f3f4f6' }}>
                       <div>
                         <div className="text-sm font-bold text-slate-900">Saved Fabric Vendor Ledger ({vendorRows.length})</div>
-                        <div className="text-[11px] text-slate-500">Consolidated supplier account — Purchased, GR (Goods Return), Paid &amp; Net Balance</div>
+                        <div className="text-[11px] text-slate-500">Click any vendor to open their Purchase Register — Purchased, GR (Goods Return), Paid &amp; Net Balance</div>
                       </div>
                     </div>
                     <div className="overflow-x-auto">
@@ -3106,7 +3526,15 @@ export default function ProductionPage() {
                           {vendorRows.map((v) => (
                             <tr key={v.name} className="hover:bg-slate-50">
                               <td className="px-4 py-2.5">
-                                <div className="font-bold text-slate-900">{v.name}</div>
+                                <button
+                                  onClick={() => {
+                                    setFabRegVendorFilter(v.name);
+                                    setFabricSubTab('register');
+                                  }}
+                                  className="font-bold text-indigo-700 hover:underline text-left"
+                                >
+                                  {v.name}
+                                </button>
                                 {(v.phone || v.location) && (
                                   <div className="text-[10px] text-slate-400">{[v.phone, v.location].filter(Boolean).join(' · ')}</div>
                                 )}
@@ -3121,21 +3549,30 @@ export default function ProductionPage() {
                                 ₹{Math.max(0, v.due).toLocaleString('en-IN')}
                               </td>
                               <td className="px-4 py-2.5">
-                                {v.latestBatch && canPay ? (
+                                <div className="flex items-center gap-1.5">
                                   <button
                                     onClick={() => {
-                                      setPayFabricTarget(v.latestBatch!);
-                                      setFabPayModalTab('pay');
-                                      setPayFabricAmount(v.due > 0 ? String(v.due) : '');
-                                      setPayFabricNotes('');
+                                      setFabRegVendorFilter(v.name);
+                                      setFabricSubTab('register');
                                     }}
-                                    className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                                    className="px-2 py-1 rounded-lg text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100"
                                   >
-                                    Pay / GR
+                                    Register
                                   </button>
-                                ) : (
-                                  <span className="text-[10px] text-slate-400">—</span>
-                                )}
+                                  {v.latestBatch && canPay ? (
+                                    <button
+                                      onClick={() => {
+                                        setPayFabricTarget(v.latestBatch!);
+                                        setFabPayModalTab('pay');
+                                        setPayFabricAmount(v.due > 0 ? String(v.due) : '');
+                                        setPayFabricNotes('');
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                                    >
+                                      Pay / GR
+                                    </button>
+                                  ) : null}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -3324,8 +3761,11 @@ export default function ProductionPage() {
                   </table>
                 </div>
               </div>
+              </>
+              )}
             </div>
-          )}
+            );
+          })()}
 
           {/* ══════════════════════════════════════════════════════════════════
               VIEW: WAREHOUSE READY STOCK
@@ -5201,6 +5641,16 @@ export default function ProductionPage() {
                     </select>
                   )}
                 </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Purchase Date</label>
+                    <input type="date" value={fabDate} onChange={(e) => setFabDate(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Credit Period (Days)</label>
+                    <input type="number" min={0} value={fabCreditDays} onChange={(e) => setFabCreditDays(e.target.value)} placeholder="30" className="w-full px-3 py-2 text-xs font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
                   <input value={fabNotes} onChange={(e) => setFabNotes(e.target.value)} placeholder="Bill #, roll count, etc." className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
@@ -5487,12 +5937,14 @@ export default function ProductionPage() {
         )}
 
         {/* Edit / Delete Password Confirmation Modal */}
-        {actionAuthModal && (
+        {actionAuthModal && (() => {
+          const isDeleteAction = actionAuthModal.title.toLowerCase().includes('delete');
+          return (
           <div className="fixed inset-0 z-[260] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
             <div className="w-full max-w-xs rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
-              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: isDeleteAction ? '#7f1d1d' : '#0a0e1a' }}>
                 <div>
-                  <div className="text-sm font-bold text-white">Password Required</div>
+                  <div className="text-sm font-bold text-white">{isDeleteAction ? 'Confirm Delete' : 'Password Required'}</div>
                   <div className="text-[11px] text-amber-300 truncate max-w-[200px]">{actionAuthModal.title}</div>
                 </div>
                 <button onClick={() => setActionAuthModal(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
@@ -5515,6 +5967,17 @@ export default function ProductionPage() {
                 }}
                 className="p-5 space-y-3.5"
               >
+                {isDeleteAction && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 space-y-1">
+                    <div className="font-black flex items-center gap-1.5 text-rose-700">
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                      <span>Do you want to delete this account?</span>
+                    </div>
+                    <div className="text-[11px] text-rose-600">
+                      This will permanently remove <b>{actionAuthModal.title.replace(/^Delete\s*/i, '')}</b> and cannot be undone.
+                    </div>
+                  </div>
+                )}
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Enter Edit / Delete Password</label>
                   <input
@@ -5547,15 +6010,16 @@ export default function ProductionPage() {
                     type="submit"
                     disabled={isVerifyingAction || !actionAuthPin.trim()}
                     className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold disabled:opacity-50"
-                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    style={{ background: isDeleteAction ? 'linear-gradient(135deg,#e11d48,#be123c)' : 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
-                    {isVerifyingAction ? 'Checking…' : 'Confirm'}
+                    {isVerifyingAction ? 'Checking…' : isDeleteAction ? 'Yes, Delete' : 'Confirm'}
                   </button>
                 </div>
               </form>
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     </ErpGate>
   );
