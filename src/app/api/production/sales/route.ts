@@ -71,13 +71,31 @@ export async function POST(req: Request) {
       const challan = body.challan;
       data.challans.unshift(challan);
 
+      // Ensure party exists in Party Accounts
+      let party = data.parties.find((p: any) => p.name.toLowerCase() === (challan.party_name || '').trim().toLowerCase());
+      if (!party && challan.party_name) {
+        party = {
+          id: `P-${Date.now().toString().slice(-4)}`,
+          name: challan.party_name.trim(),
+          city: challan.party_city || 'Ludhiana',
+          state: 'Punjab',
+          phone: challan.party_phone || '',
+          transport: challan.transport_name || 'Standard Transport',
+          total_ordered: 0,
+          total_dispatched: 0,
+          total_received: 0,
+          balance_due: 0,
+        };
+        data.parties.push(party);
+      }
+
       // Create ledger debit entry for party upon dispatch
       const ledgerEntry = {
         id: `TXN-${Date.now().toString().slice(-4)}`,
         date: challan.date || new Date().toISOString().slice(0, 10),
         party_name: challan.party_name,
         type: 'DISPATCH_DEBIT',
-        description: `Bag ${challan.bag_number} Dispatched (Challan #${challan.id}) - ${challan.bag_pcs} pcs`,
+        description: `Dispatched ${challan.bag_pcs} pcs (Challan #${challan.id})`,
         ref: challan.id,
         debit: Number(challan.bag_value) || 0,
         credit: 0,
