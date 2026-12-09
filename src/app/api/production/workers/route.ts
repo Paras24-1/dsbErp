@@ -95,12 +95,15 @@ export async function POST(req: Request) {
         while (usedPins.has(String(p))) p += 1;
         autoPin = String(p);
       }
+      const roleType = String(body.role || 'Stitching').trim();
+      const loc = (body.location || 'Ludhiana').trim();
+      const isStitching = roleType.toLowerCase().includes('stitch') || roleType.toLowerCase().includes('job-work');
       const newContractor = {
         id: `C${String(workers.length + 1).padStart(2, '0')}-${Date.now().toString().slice(-3)}`,
         name: (body.name || 'New Contractor').trim(),
-        hindi_name: `${body.tailor_count || 8} Tailors · ${body.location || 'Ludhiana'}`,
-        role: 'Job-Work Contractor',
-        tailor_count: Number(body.tailor_count) || 8,
+        hindi_name: isStitching ? `${body.tailor_count || 8} Tailors · ${loc}` : `${roleType} · ${loc}`,
+        role: roleType,
+        tailor_count: isStitching ? (Number(body.tailor_count) || 8) : (Number(body.tailor_count) || 1),
         phone: body.phone || '',
         pin: autoPin,
       };

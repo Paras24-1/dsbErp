@@ -566,6 +566,8 @@ export default function ProductionPage() {
   // Add Contractor Modal
   const [showAddContractorModal, setShowAddContractorModal] = useState(false);
   const [newContractorName, setNewContractorName] = useState('');
+  const [newContractorRole, setNewContractorRole] = useState('Stitching');
+  const [contractorRoleFilter, setContractorRoleFilter] = useState('ALL');
   const [newContractorTailors, setNewContractorTailors] = useState('10');
   const [newContractorLocation, setNewContractorLocation] = useState('');
   const [newContractorPhone, setNewContractorPhone] = useState('');
@@ -2728,11 +2730,33 @@ export default function ProductionPage() {
                 ))}
               </div>
 
+              {!isContractor && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {['ALL', 'Stitching', 'Printer', 'Embroidery', 'Smocking', 'Button', 'Washing', 'Press'].map((dep) => {
+                    const active = contractorRoleFilter === dep;
+                    return (
+                      <button
+                        key={dep}
+                        onClick={() => setContractorRoleFilter(dep)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                          active
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white border text-slate-600 hover:bg-slate-50'
+                        }`}
+                        style={!active ? { borderColor: '#e5e7eb' } : undefined}
+                      >
+                        {dep === 'ALL' ? 'All Departments' : dep}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {contractors.length === 0 ? (
                 <div className="rounded-2xl border p-12 bg-white text-center space-y-3" style={{ borderColor: '#e5e7eb' }}>
                   <Users className="w-10 h-10 text-indigo-400 mx-auto" />
                   <div className="text-sm font-bold text-slate-900">No Contractors Added Yet</div>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your job-work contractors (with their tailor team size, area, and phone) to start issuing lots and tracking balances.</p>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your job-work contractors (Stitching, Printer, Embroidery, Smocking, Button, Washing, Press) to start issuing lots and tracking balances.</p>
                   {!isContractor && (
                     <button onClick={() => setShowAddContractorModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                       <Plus className="w-4 h-4" /> Add Your First Contractor
@@ -2741,7 +2765,14 @@ export default function ProductionPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {contractors.map((c, i) => {
+                {contractors
+                  .filter((c) => {
+                    if (contractorRoleFilter === 'ALL') return true;
+                    const r = (c.role || 'Stitching').toLowerCase();
+                    if (contractorRoleFilter === 'Stitching') return r.includes('stitch') || r.includes('job-work');
+                    return r.includes(contractorRoleFilter.toLowerCase());
+                  })
+                  .map((c, i) => {
                   const isDue = c.pending_balance > 0;
                   const pctRecd = c.total_given > 0 ? Math.round((c.total_received / c.total_given) * 100) : 0;
                   return (
@@ -5164,17 +5195,27 @@ export default function ProductionPage() {
 
                 {/* Via Printer (Optional, e.g. Munna) */}
                 <div className="p-3 rounded-xl border bg-purple-50/50 space-y-2" style={{ borderColor: '#e9d5ff' }}>
-                  <div className="text-xs font-bold text-purple-900">Via Printer (Optional — e.g. Munna)</div>
+                  <div className="text-xs font-bold text-purple-900">Via Printer / Process Vendor (Optional — e.g. Munna)</div>
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Printer Name</label>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Select Printer / Process</label>
                       <input
+                        list="process-vendor-list"
                         value={newLotPrinterName}
                         onChange={(e) => setNewLotPrinterName(e.target.value)}
-                        placeholder="e.g. Munna (leave blank if direct)"
+                        placeholder="Select or type (e.g. Munna)"
                         className="w-full px-3 py-2 text-xs rounded-xl border bg-white"
                         style={{ borderColor: '#cbd5e1' }}
                       />
+                      <datalist id="process-vendor-list">
+                        {contractors
+                          .filter((c) => !['stitching', 'job-work contractor'].includes((c.role || '').toLowerCase()))
+                          .map((c) => (
+                            <option key={c.id} value={c.name}>
+                              {c.name} ({c.role})
+                            </option>
+                          ))}
+                      </datalist>
                     </div>
                     <div>
                       <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Current Stage</label>
@@ -5485,13 +5526,30 @@ export default function ProductionPage() {
           <div className="fixed inset-0 z-[210] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
             <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
               <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
-                <div className="text-sm font-bold text-white">Add Job-Work Contractor</div>
+                <div className="text-sm font-bold text-white">Add Contractor / Process Vendor</div>
                 <button onClick={() => setShowAddContractorModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
               </div>
               <div className="p-5 space-y-3.5">
                 <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Contractor / Unit Name</label>
-                  <input value={newContractorName} onChange={(e) => setNewContractorName(e.target.value)} placeholder="e.g. Verma Job Works" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Department / Work Type</label>
+                  <select
+                    value={newContractorRole}
+                    onChange={(e) => setNewContractorRole(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <option value="Stitching">Stitching Contractor</option>
+                    <option value="Printer">Printer (e.g. Munna)</option>
+                    <option value="Embroidery">Embroidery</option>
+                    <option value="Smocking">Smocking</option>
+                    <option value="Button">Button / Kaj</option>
+                    <option value="Washing">Washing</option>
+                    <option value="Press">Press / Ironing</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Person / Unit Name</label>
+                  <input value={newContractorName} onChange={(e) => setNewContractorName(e.target.value)} placeholder="e.g. Munna / Verma Job Works" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -5525,6 +5583,7 @@ export default function ProductionPage() {
                           body: JSON.stringify({
                             action: 'add_contractor',
                             name: newContractorName,
+                            role: newContractorRole,
                             tailor_count: Number(newContractorTailors) || 8,
                             location: newContractorLocation || 'Ludhiana',
                             phone: newContractorPhone,
