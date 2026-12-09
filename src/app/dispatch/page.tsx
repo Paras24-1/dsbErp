@@ -121,6 +121,8 @@ export default function DispatchPortalPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [inventorySearch, setInventorySearch] = useState('');
   const [dispatchPartyFilter, setDispatchPartyFilter] = useState('ALL');
+  const [dispatchPayFilter, setDispatchPayFilter] = useState<'ALL' | 'PENDING' | 'PAID'>('ALL');
+  const [accountStatusFilter, setAccountStatusFilter] = useState<'ALL' | 'PENDING' | 'PAID'>('ALL');
 
   // Party-Wise Dispatch Form
   const [dispatchParty, setDispatchParty] = useState('');
@@ -1088,56 +1090,114 @@ export default function DispatchPortalPage() {
                 <div className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#f3f4f6' }}>
                   <div>
                     <div className="text-sm font-bold text-slate-900">Party-Wise Dispatch Register ({filteredChallans.length})</div>
-                    <div className="text-xs text-slate-500">Filter by party to view their dispatches and print challans</div>
+                    <div className="text-xs text-slate-500">Track stock out, party payment status (received vs pending), and print challans</div>
                   </div>
-                  <select
-                    value={dispatchPartyFilter}
-                    onChange={(e) => setDispatchPartyFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl border text-xs font-bold bg-white text-slate-700"
-                    style={{ borderColor: '#e5e7eb' }}
-                  >
-                    <option value="ALL">All Parties</option>
-                    {parties.map((p) => (
-                      <option key={p.id} value={p.name}>{p.name}</option>
-                    ))}
-                  </select>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                      {([
+                        { id: 'ALL', label: 'All' },
+                        { id: 'PENDING', label: 'Payment Pending' },
+                        { id: 'PAID', label: 'Payment Received' },
+                      ] as const).map((f) => (
+                        <button
+                          key={f.id}
+                          onClick={() => setDispatchPayFilter(f.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                            dispatchPayFilter === f.id ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                    <select
+                      value={dispatchPartyFilter}
+                      onChange={(e) => setDispatchPartyFilter(e.target.value)}
+                      className="px-3 py-1.5 rounded-xl border text-xs font-bold bg-white text-slate-700"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      <option value="ALL">All Parties</option>
+                      {parties.map((p) => (
+                        <option key={p.id} value={p.name}>{p.name}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr style={{ background: '#f9fafb' }}>
-                        {['Challan #', 'Date', 'Party Name', 'Product(s)', 'Total Pcs', 'Bill Value', 'Print'].map((h) => (
+                        {['Challan #', 'Date', 'Party Name', 'Product(s)', 'Total Pcs', 'Bill Value', 'Payment Status', 'Action'].map((h) => (
                           <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredChallans.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="px-4 py-8 text-center text-slate-400">No dispatches recorded yet</td>
-                        </tr>
-                      ) : (
-                        filteredChallans.map((ch) => (
-                          <tr key={ch.id} className="hover:bg-slate-50">
-                            <td className="px-4 py-3 font-mono font-bold text-indigo-600">{ch.id}</td>
-                            <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{ch.date}</td>
-                            <td className="px-4 py-3 font-bold text-slate-900">{ch.party_name}</td>
-                            <td className="px-4 py-3 text-slate-700">
-                              {(ch.items || []).map((it) => `${it.product_name} (${it.qty})`).join(', ')}
-                            </td>
-                            <td className="px-4 py-3 font-bold text-slate-800">{ch.bag_pcs} pcs</td>
-                            <td className="px-4 py-3 font-bold text-emerald-600">₹{(Number(ch.bag_value) || 0).toLocaleString('en-IN')}</td>
-                            <td className="px-4 py-3">
-                              <button
-                                onClick={() => setActivePrintChallan(ch)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
-                              >
-                                <Printer className="w-3 h-3" /> Challan
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
+                      {(() => {
+                        const rows = filteredChallans.filter((ch) => {
+                          if (dispatchPayFilter === 'ALL') return true;
+                          const party = parties.find((p) => p.name.toLowerCase() === (ch.party_name || '').toLowerCase());
+                          const isPaid = party ? party.balance_due <= 0 : false;
+                          return dispatchPayFilter === 'PAID' ? isPaid : !isPaid;
+                        });
+                        if (rows.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={8} className="px-4 py-8 text-center text-slate-400">No dispatches found for this filter</td>
+                            </tr>
+                          );
+                        }
+                        return rows.map((ch) => {
+                          const party = parties.find((p) => p.name.toLowerCase() === (ch.party_name || '').toLowerCase());
+                          const due = party ? party.balance_due : Number(ch.bag_value) || 0;
+                          const isPaid = due <= 0;
+                          return (
+                            <tr key={ch.id} className="hover:bg-slate-50">
+                              <td className="px-4 py-3 font-mono font-bold text-indigo-600">{ch.id}</td>
+                              <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{ch.date}</td>
+                              <td className="px-4 py-3 font-bold text-slate-900">{ch.party_name}</td>
+                              <td className="px-4 py-3 text-slate-700">
+                                {(ch.items || []).map((it) => `${it.product_name} (${it.qty})`).join(', ')}
+                              </td>
+                              <td className="px-4 py-3 font-bold text-slate-800">{ch.bag_pcs} pcs</td>
+                              <td className="px-4 py-3 font-bold text-slate-900">₹{(Number(ch.bag_value) || 0).toLocaleString('en-IN')}</td>
+                              <td className="px-4 py-3">
+                                {isPaid ? (
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    Payment Received
+                                  </span>
+                                ) : (
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                    Pending · ₹{due.toLocaleString('en-IN')} Due
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-1.5">
+                                  {!isPaid && party && (
+                                    <button
+                                      onClick={() => {
+                                        setSelectedPartyForPay(party);
+                                        setPaymentAmount(String(party.balance_due));
+                                        setShowPaymentModal(true);
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 text-white hover:bg-emerald-700"
+                                    >
+                                      Collect
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => setActivePrintChallan(ch)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                                  >
+                                    <Printer className="w-3 h-3" /> Challan
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>
@@ -1148,8 +1208,45 @@ export default function DispatchPortalPage() {
           {/* VIEW 3: PARTY ACCOUNTS */}
           {!loading && activeView === 'accounting' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
+              {/* Filter Tabs: All / Payment Pending / Payment Received */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: 'ALL' as const, label: `All Parties (${parties.length})` },
+                    { id: 'PENDING' as const, label: `Payment Pending (${parties.filter((p) => p.balance_due > 0).length})` },
+                    { id: 'PAID' as const, label: `Payment Received (${parties.filter((p) => p.balance_due <= 0).length})` },
+                  ].map((tab) => {
+                    const active = accountStatusFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => setAccountStatusFilter(tab.id)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+                          active
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white border text-slate-600 hover:bg-slate-50'
+                        }`}
+                        style={!active ? { borderColor: '#e5e7eb' } : undefined}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="text-xs font-bold text-amber-700">
+                  Total Pending Receivable: ₹{totalReceivableValue.toLocaleString('en-IN')}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {parties.map((p) => {
+                {parties
+                  .filter((p) => {
+                    if (accountStatusFilter === 'PENDING') return p.balance_due > 0;
+                    if (accountStatusFilter === 'PAID') return p.balance_due <= 0;
+                    return true;
+                  })
+                  .sort((a, b) => b.balance_due - a.balance_due)
+                  .map((p) => {
                   const hasDue = p.balance_due > 0;
                   return (
                     <div
