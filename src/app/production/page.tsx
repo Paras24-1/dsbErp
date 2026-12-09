@@ -43,6 +43,11 @@ interface LotRow {
   fabric_id?: string;
   fabric_name?: string;
   fabric_consumed_mtr?: number;
+  warehouse_recd_qty?: number;
+  shop_recd_qty?: number;
+  received_location?: string;
+  printer_name?: string;
+  printer_status?: string;
 }
 
 interface FabricBatch {
@@ -491,6 +496,7 @@ export default function ProductionPage() {
   const [receiveShortInput, setReceiveShortInput] = useState('0');
   const [receiveDateInput, setReceiveDateInput] = useState(new Date().toISOString().slice(0, 10));
   const [receiveNoteInput, setReceiveNoteInput] = useState('');
+  const [receiveLocation, setReceiveLocation] = useState<'Warehouse' | 'Shop'>('Warehouse');
   const [receiveContractorFilter, setReceiveContractorFilter] = useState('ALL');
   const [autoSendReceiveWhatsApp, setAutoSendReceiveWhatsApp] = useState(true);
   const [printReceiveReceipt, setPrintReceiveReceipt] = useState<{
@@ -538,6 +544,8 @@ export default function ProductionPage() {
   const [newLotSize, setNewLotSize] = useState('M / L / XL');
   const [newLotColour, setNewLotColour] = useState('');
   const [newLotFactory, setNewLotFactory] = useState('UNIT-A');
+  const [newLotPrinterName, setNewLotPrinterName] = useState('');
+  const [newLotPrinterStatus, setNewLotPrinterStatus] = useState<'at_printer' | 'sent_to_contractor'>('at_printer');
   const [newLotFabricId, setNewLotFabricId] = useState('');
   const [newLotFabricMtr, setNewLotFabricMtr] = useState('');
   const [isSavingLot, setIsSavingLot] = useState(false);
@@ -1225,6 +1233,7 @@ export default function ProductionPage() {
           add_rejection_qty: rej,
           add_shortage_qty: short,
           received_date: receiveDateInput || new Date().toISOString().slice(0, 10),
+          receive_location: receiveLocation,
           closure_note: receiveNoteInput.trim(),
         }),
       });
@@ -1559,6 +1568,12 @@ export default function ProductionPage() {
         stitching_rate: rate,
         wage_earned: 0,
         status: isCutOnly ? 'cut_only' : 'cutting',
+        ...(newLotPrinterName.trim()
+          ? {
+              printer_name: newLotPrinterName.trim(),
+              printer_status: newLotPrinterStatus,
+            }
+          : {}),
         ...(selectedFabric && consumedMtr > 0
           ? {
               fabric_id: selectedFabric.id,
@@ -2386,6 +2401,33 @@ export default function ProductionPage() {
                               <td className="px-3 py-2.5">
                                 <div className="font-bold text-slate-800">{lot.worker_name}</div>
                                 {lot.worker_hindi && <div className="text-[10px] text-slate-400">{lot.worker_hindi}</div>}
+                                {lot.printer_name && (
+                                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${lot.printer_status === 'at_printer' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
+                                      Via {lot.printer_name} · {lot.printer_status === 'at_printer' ? 'At Printer' : 'Printed'}
+                                    </span>
+                                    {!isContractor && lot.printer_status === 'at_printer' && (
+                                      <button
+                                        onClick={async () => {
+                                          await fetch('/api/production/lots', {
+                                            method: 'PATCH',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({
+                                              action: 'update_printer_status',
+                                              lot_no: lot.lot_no,
+                                              printer_status: 'sent_to_contractor',
+                                            }),
+                                          });
+                                          showToast(`Lot #${lot.lot_no} marked Printed & sent to ${lot.worker_name}`);
+                                          await fetchData();
+                                        }}
+                                        className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                                      >
+                                        Sent to Contractor
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3 py-2.5 font-bold text-slate-900">{given}</td>
                               <td className="px-3 py-2.5 font-bold text-emerald-600">
@@ -4520,6 +4562,26 @@ export default function ProductionPage() {
                       Close Lot: Move remaining {remainingAfter} pcs to Rejection
                     </button>
                   )}
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Receive Into Location</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['Warehouse', 'Shop'] as const).map((loc) => (
+                        <button
+                          key={loc}
+                          type="button"
+                          onClick={() => setReceiveLocation(loc)}
+                          className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                            receiveLocation === loc
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                              : 'bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                          style={receiveLocation !== loc ? { borderColor: '#e5e7eb' } : undefined}
+                        >
+                          {loc === 'Warehouse' ? '🏭 Warehouse' : '🏪 Shop'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-semibold text-slate-700 mb-1 block">Receive Date</label>
@@ -5099,6 +5161,36 @@ export default function ProductionPage() {
                     </div>
                   );
                 })()}
+
+                {/* Via Printer (Optional, e.g. Munna) */}
+                <div className="p-3 rounded-xl border bg-purple-50/50 space-y-2" style={{ borderColor: '#e9d5ff' }}>
+                  <div className="text-xs font-bold text-purple-900">Via Printer (Optional — e.g. Munna)</div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Printer Name</label>
+                      <input
+                        value={newLotPrinterName}
+                        onChange={(e) => setNewLotPrinterName(e.target.value)}
+                        placeholder="e.g. Munna (leave blank if direct)"
+                        className="w-full px-3 py-2 text-xs rounded-xl border bg-white"
+                        style={{ borderColor: '#cbd5e1' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Current Stage</label>
+                      <select
+                        value={newLotPrinterStatus}
+                        onChange={(e) => setNewLotPrinterStatus(e.target.value as 'at_printer' | 'sent_to_contractor')}
+                        disabled={!newLotPrinterName.trim()}
+                        className="w-full px-3 py-2 text-xs font-semibold rounded-xl border bg-white disabled:opacity-50"
+                        style={{ borderColor: '#cbd5e1' }}
+                      >
+                        <option value="at_printer">At Printer (Printing First)</option>
+                        <option value="sent_to_contractor">Printed · With Contractor</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
 
                 {/* Live Summary */}
                 <div className="p-3 rounded-xl bg-indigo-50 flex items-center justify-between text-xs">

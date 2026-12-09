@@ -101,7 +101,16 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const body = await req.json();
-    const { lot_no, add_received_qty, add_rejection_qty, add_shortage_qty, closure_note, received_date } = body;
+    const {
+      lot_no,
+      add_received_qty,
+      add_rejection_qty,
+      add_shortage_qty,
+      closure_note,
+      received_date,
+      receive_location,
+      printer_status,
+    } = body;
     const lots = await readStore<any[]>(KEY, FILE, []);
 
     const idx = lots.findIndex((l: any) => Number(l.lot_no) === Number(lot_no));
@@ -110,6 +119,14 @@ export async function PATCH(req: Request) {
     }
 
     const lot = lots[idx];
+
+    // Quick toggle for Printer -> Contractor handoff
+    if (body.action === 'update_printer_status') {
+      lot.printer_status = printer_status || 'sent_to_contractor';
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
     if (lot.status === 'cut_only' || (!lot.worker_id && String(lot.worker_name || '').toUpperCase().includes('UNASSIGNED'))) {
       return NextResponse.json(
         { success: false, error: `Lot #${lot_no} is Cut Only. Please assign a Job-Worker first before receiving.` },
@@ -148,8 +165,15 @@ export async function PATCH(req: Request) {
     const nextShortage = currentShortage + addShort;
     const totalAccounted = nextReceived + nextRejection + nextShortage;
 
+    const loc = receive_location === 'Shop' ? 'Shop' : 'Warehouse';
+    const prevWh = lot.warehouse_recd_qty !== undefined ? Number(lot.warehouse_recd_qty) || 0 : currentReceived;
+    const prevShop = lot.shop_recd_qty !== undefined ? Number(lot.shop_recd_qty) || 0 : 0;
+
     lot.given_qty = given;
     lot.received_qty = nextReceived;
+    lot.warehouse_recd_qty = prevWh + (loc === 'Warehouse' ? addRecd : 0);
+    lot.shop_recd_qty = prevShop + (loc === 'Shop' ? addRecd : 0);
+    lot.received_location = loc;
     lot.rejection_qty = nextRejection;
     lot.shortage_qty = nextShortage;
     lot.received_date = received_date || new Date().toISOString().slice(0, 10);
@@ -191,6 +215,8 @@ export async function PUT(req: Request) {
       fabric_id,
       fabric_name,
       fabric_consumed_mtr,
+      printer_name,
+      printer_status,
     } = body;
 
     const lots = await readStore<any[]>(KEY, FILE, []);
@@ -280,6 +306,8 @@ export async function PUT(req: Request) {
       fabric_id: newFabId,
       fabric_name: fabric_name ?? oldLot.fabric_name,
       fabric_consumed_mtr: newFabMtr,
+      printer_name: printer_name !== undefined ? printer_name : oldLot.printer_name,
+      printer_status: printer_status !== undefined ? printer_status : oldLot.printer_status,
     };
 
     lots[idx] = updatedLot;

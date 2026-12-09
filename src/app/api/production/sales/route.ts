@@ -3,11 +3,21 @@ import { readStore, writeStore } from '@/lib/storage';
 
 const SALES_KEY = 'jobwork:sales';
 const SALES_FILE = 'sales_dispatch.json';
-const DEFAULT_SALES = { orders: [], challans: [], parties: [], accounting_ledger: [], direct_purchases: [] };
+const DEFAULT_SALES = {
+  orders: [],
+  challans: [],
+  parties: [],
+  accounting_ledger: [],
+  direct_purchases: [],
+  stock_transfers: [],
+  direct_suppliers: [],
+};
 
 async function getData() {
   const data = await readStore<any>(SALES_KEY, SALES_FILE, DEFAULT_SALES);
   if (!Array.isArray(data.direct_purchases)) data.direct_purchases = [];
+  if (!Array.isArray(data.stock_transfers)) data.stock_transfers = [];
+  if (!Array.isArray(data.direct_suppliers)) data.direct_suppliers = [];
   return data;
 }
 
@@ -139,26 +149,81 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, ledgerEntry });
     }
 
+    if (action === 'add_direct_supplier') {
+      const name = String(body.name || '').trim();
+      if (!name) {
+        return NextResponse.json({ success: false, error: 'Supplier name is required' }, { status: 400 });
+      }
+      if (!data.direct_suppliers.some((s: any) => s.name.trim().toLowerCase() === name.toLowerCase())) {
+        const sup = {
+          id: `DS-${Date.now().toString().slice(-5)}`,
+          name,
+          phone: String(body.phone || '').trim(),
+          city: String(body.city || '').trim(),
+        };
+        data.direct_suppliers.unshift(sup);
+        await saveData(data);
+        return NextResponse.json({ success: true, supplier: sup });
+      }
+      return NextResponse.json({ success: true });
+    }
+
     if (action === 'add_direct_purchase') {
       const qty = Math.max(0, Number(body.qty) || 0);
       const rate = Math.max(0, Number(body.rate) || 0);
       const productName = String(body.product_name || '').trim().toUpperCase();
+      const supplierName = String(body.supplier || 'Direct Market Purchase').trim();
+      const location = body.location === 'Shop' ? 'Shop' : 'Warehouse';
       if (!productName || qty <= 0) {
         return NextResponse.json({ success: false, error: 'Product name and quantity > 0 are required' }, { status: 400 });
+      }
+      if (
+        supplierName &&
+        !data.direct_suppliers.some((s: any) => s.name.trim().toLowerCase() === supplierName.toLowerCase())
+      ) {
+        data.direct_suppliers.unshift({
+          id: `DS-${Date.now().toString().slice(-5)}`,
+          name: supplierName,
+          phone: '',
+          city: '',
+        });
       }
       const entry = {
         id: `DP-${Date.now().toString().slice(-5)}`,
         date: body.date || new Date().toISOString().slice(0, 10),
         product_name: productName,
-        supplier: String(body.supplier || 'Direct Market Purchase').trim(),
+        supplier: supplierName,
+        location,
         qty,
         rate,
         total_amount: qty * rate,
-        notes: String(body.notes || 'Ready goods purchased directly for warehouse').trim(),
+        notes: String(body.notes || 'Ready goods purchased directly').trim(),
       };
       data.direct_purchases.unshift(entry);
       await saveData(data);
       return NextResponse.json({ success: true, direct_purchase: entry });
+    }
+
+    if (action === 'add_transfer') {
+      const productName = String(body.product_name || '').trim().toUpperCase();
+      const fromLocation = body.from_location === 'Shop' ? 'Shop' : 'Warehouse';
+      const toLocation = fromLocation === 'Warehouse' ? 'Shop' : 'Warehouse';
+      const qty = Math.max(0, Number(body.qty) || 0);
+      if (!productName || qty <= 0) {
+        return NextResponse.json({ success: false, error: 'Product and quantity > 0 are required' }, { status: 400 });
+      }
+      const transfer = {
+        id: `TR-${Date.now().toString().slice(-5)}`,
+        date: body.date || new Date().toISOString().slice(0, 10),
+        product_name: productName,
+        from_location: fromLocation,
+        to_location: toLocation,
+        qty,
+        notes: String(body.notes || `${fromLocation} → ${toLocation}`).trim(),
+      };
+      data.stock_transfers.unshift(transfer);
+      await saveData(data);
+      return NextResponse.json({ success: true, transfer });
     }
 
     if (action === 'delete_direct_purchase') {

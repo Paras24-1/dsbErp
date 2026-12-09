@@ -63,6 +63,8 @@ interface ProductionLot {
   code: string;
   size?: string;
   received_qty?: number;
+  warehouse_recd_qty?: number;
+  shop_recd_qty?: number;
   pieces?: number;
   stitching_rate?: number;
   received_date?: string;
@@ -74,10 +76,28 @@ interface DirectPurchase {
   date: string;
   product_name: string;
   supplier: string;
+  location?: 'Warehouse' | 'Shop';
   qty: number;
   rate: number;
   total_amount: number;
   notes: string;
+}
+
+interface StockTransfer {
+  id: string;
+  date: string;
+  product_name: string;
+  from_location: 'Warehouse' | 'Shop';
+  to_location: 'Warehouse' | 'Shop';
+  qty: number;
+  notes: string;
+}
+
+interface DirectSupplier {
+  id: string;
+  name: string;
+  phone?: string;
+  city?: string;
 }
 
 const NAV_ITEMS = [
@@ -95,6 +115,8 @@ export default function DispatchPortalPage() {
   const [ledger, setLedger] = useState<LedgerTxn[]>([]);
   const [lots, setLots] = useState<ProductionLot[]>([]);
   const [directPurchases, setDirectPurchases] = useState<DirectPurchase[]>([]);
+  const [stockTransfers, setStockTransfers] = useState<StockTransfer[]>([]);
+  const [directSuppliers, setDirectSuppliers] = useState<DirectSupplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [inventorySearch, setInventorySearch] = useState('');
@@ -117,11 +139,24 @@ export default function DispatchPortalPage() {
   const [showDirectPurchaseModal, setShowDirectPurchaseModal] = useState(false);
   const [dpProduct, setDpProduct] = useState('');
   const [dpSupplier, setDpSupplier] = useState('');
+  const [useNewDpSupplier, setUseNewDpSupplier] = useState(false);
+  const [dpNewSupplierName, setDpNewSupplierName] = useState('');
+  const [dpLocation, setDpLocation] = useState<'Warehouse' | 'Shop'>('Warehouse');
   const [dpQty, setDpQty] = useState('');
   const [dpRate, setDpRate] = useState('');
   const [dpDate, setDpDate] = useState(new Date().toISOString().slice(0, 10));
   const [dpNotes, setDpNotes] = useState('');
   const [isSavingDp, setIsSavingDp] = useState(false);
+
+  // Stock Transfer (Warehouse <-> Shop) Modal
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [trProduct, setTrProduct] = useState('');
+  const [trDirection, setTrDirection] = useState<'WH_TO_SHOP' | 'SHOP_TO_WH'>('WH_TO_SHOP');
+  const [trQty, setTrQty] = useState('');
+  const [trDate, setTrDate] = useState(new Date().toISOString().slice(0, 10));
+  const [trNotes, setTrNotes] = useState('');
+  const [isSavingTransfer, setIsSavingTransfer] = useState(false);
+  const [dispatchLocation, setDispatchLocation] = useState<'Warehouse' | 'Shop'>('Warehouse');
 
   // Printable Challan Modal
   const [activePrintChallan, setActivePrintChallan] = useState<Challan | null>(null);
@@ -152,6 +187,8 @@ export default function DispatchPortalPage() {
         setParties(fetchedParties);
         setLedger(salesRes.data.accounting_ledger || []);
         setDirectPurchases(salesRes.data.direct_purchases || []);
+        setStockTransfers(salesRes.data.stock_transfers || []);
+        setDirectSuppliers(salesRes.data.direct_suppliers || []);
         if (!dispatchParty && fetchedParties.length > 0) {
           setDispatchParty(fetchedParties[0].name);
         }
@@ -170,13 +207,17 @@ export default function DispatchPortalPage() {
     fetchData();
   }, []);
 
-  // Build ready inventory from received job-work lots + direct ready-goods purchases minus dispatched challans
+  // Build ready inventory (Warehouse vs Shop) from received job-work lots + direct purchases + transfers minus dispatched challans
   const inventoryRows = useMemo(() => {
-    const dispatchedByCode: Record<string, number> = {};
-    challans.forEach((ch) => {
-      (ch.items || []).forEach((it) => {
+    const dispatchedWh: Record<string, number> = {};
+    const dispatchedShop: Record<string, number> = {};
+    challans.forEach((ch: any) => {
+      const loc = ch.dispatch_location === 'Shop' ? 'Shop' : 'Warehouse';
+      (ch.items || []).forEach((it: any) => {
         const key = (it.product_name || '').trim().toUpperCase();
-        if (key) dispatchedByCode[key] = (dispatchedByCode[key] || 0) + (Number(it.qty) || 0);
+        if (!key) return;
+        if (loc === 'Shop') dispatchedShop[key] = (dispatchedShop[key] || 0) + (Number(it.qty) || 0);
+        else dispatchedWh[key] = (dispatchedWh[key] || 0) + (Number(it.qty) || 0);
       });
     });
 
@@ -187,7 +228,11 @@ export default function DispatchPortalPage() {
         factoryPcs: number;
         directPcs: number;
         readyPcs: number;
+        whRaw: number;
+        shopRaw: number;
         dispatchedPcs: number;
+        availableWh: number;
+        availableShop: number;
         availablePcs: number;
         lotsCount: number;
       }
@@ -200,7 +245,11 @@ export default function DispatchPortalPage() {
           factoryPcs: 0,
           directPcs: 0,
           readyPcs: 0,
-          dispatchedPcs: dispatchedByCode[code] || 0,
+          whRaw: 0,
+          shopRaw: 0,
+          dispatchedPcs: (dispatchedWh[code] || 0) + (dispatchedShop[code] || 0),
+          availableWh: 0,
+          availableShop: 0,
           availablePcs: 0,
           lotsCount: 0,
         };
@@ -213,8 +262,12 @@ export default function DispatchPortalPage() {
       if (recd <= 0) return;
       const code = (l.code || 'GENERAL').trim().toUpperCase();
       const row = ensure(code);
+      const wh = l.warehouse_recd_qty !== undefined ? Number(l.warehouse_recd_qty) || 0 : recd;
+      const sh = Number(l.shop_recd_qty) || 0;
       row.factoryPcs += recd;
       row.readyPcs += recd;
+      row.whRaw += wh;
+      row.shopRaw += sh;
       row.lotsCount += 1;
     });
 
@@ -225,15 +278,38 @@ export default function DispatchPortalPage() {
       const row = ensure(code);
       row.directPcs += q;
       row.readyPcs += q;
+      if (dp.location === 'Shop') row.shopRaw += q;
+      else row.whRaw += q;
+    });
+
+    stockTransfers.forEach((tr) => {
+      const q = Number(tr.qty) || 0;
+      if (q <= 0) return;
+      const code = (tr.product_name || '').trim().toUpperCase();
+      if (!code) return;
+      const row = ensure(code);
+      if (tr.from_location === 'Warehouse' && tr.to_location === 'Shop') {
+        row.whRaw -= q;
+        row.shopRaw += q;
+      } else if (tr.from_location === 'Shop' && tr.to_location === 'Warehouse') {
+        row.shopRaw -= q;
+        row.whRaw += q;
+      }
     });
 
     return Object.values(map)
-      .map((row) => ({
-        ...row,
-        availablePcs: Math.max(0, row.readyPcs - row.dispatchedPcs),
-      }))
+      .map((row) => {
+        const avWh = Math.max(0, row.whRaw - (dispatchedWh[row.code] || 0));
+        const avShop = Math.max(0, row.shopRaw - (dispatchedShop[row.code] || 0));
+        return {
+          ...row,
+          availableWh: avWh,
+          availableShop: avShop,
+          availablePcs: avWh + avShop,
+        };
+      })
       .sort((a, b) => b.availablePcs - a.availablePcs);
-  }, [lots, directPurchases, challans]);
+  }, [lots, directPurchases, stockTransfers, challans]);
 
   const filteredInventory = useMemo(() => {
     const q = inventorySearch.trim().toLowerCase();
@@ -304,7 +380,8 @@ export default function DispatchPortalPage() {
       bag_value: amount,
       approx_weight_kg: Number((qty * 0.4).toFixed(1)),
       status: 'Dispatched',
-    };
+      dispatch_location: dispatchLocation,
+    } as any;
 
     setIsCreatingChallan(true);
     try {
@@ -340,6 +417,7 @@ export default function DispatchPortalPage() {
   const handleSaveDirectPurchase = async (e: React.FormEvent) => {
     e.preventDefault();
     const product = dpProduct.trim().toUpperCase();
+    const supplier = (useNewDpSupplier || directSuppliers.length === 0 ? dpNewSupplierName : dpSupplier).trim() || 'Direct Market Purchase';
     const qty = Math.max(0, Number(dpQty) || 0);
     const rate = Math.max(0, Number(dpRate) || 0);
     if (!product || qty <= 0) {
@@ -354,7 +432,8 @@ export default function DispatchPortalPage() {
         body: JSON.stringify({
           action: 'add_direct_purchase',
           product_name: product,
-          supplier: dpSupplier.trim() || 'Direct Market Purchase',
+          supplier,
+          location: dpLocation,
           qty,
           rate,
           date: dpDate,
@@ -363,10 +442,12 @@ export default function DispatchPortalPage() {
       });
       const json = await res.json();
       if (json.success) {
-        showToast(`Added ${qty} pcs of ${product} (Direct Purchase) to Inventory!`);
+        showToast(`Added ${qty} pcs of ${product} to ${dpLocation}!`);
         setShowDirectPurchaseModal(false);
         setDpProduct('');
         setDpSupplier('');
+        setUseNewDpSupplier(false);
+        setDpNewSupplierName('');
         setDpQty('');
         setDpRate('');
         setDpNotes('');
@@ -376,6 +457,46 @@ export default function DispatchPortalPage() {
       }
     } finally {
       setIsSavingDp(false);
+    }
+  };
+
+  const handleSaveStockTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const product = trProduct.trim().toUpperCase();
+    const qty = Math.max(0, Number(trQty) || 0);
+    if (!product || qty <= 0) {
+      showToast('Select product and quantity > 0');
+      return;
+    }
+    const fromLocation = trDirection === 'WH_TO_SHOP' ? 'Warehouse' : 'Shop';
+    const toLocation = fromLocation === 'Warehouse' ? 'Shop' : 'Warehouse';
+    setIsSavingTransfer(true);
+    try {
+      const res = await fetch('/api/production/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_transfer',
+          product_name: product,
+          from_location: fromLocation,
+          to_location: toLocation,
+          qty,
+          date: trDate,
+          notes: trNotes.trim() || `${fromLocation} → ${toLocation}`,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Transferred ${qty} pcs of ${product} (${fromLocation} → ${toLocation})`);
+        setShowTransferModal(false);
+        setTrQty('');
+        setTrNotes('');
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not save stock transfer');
+      }
+    } finally {
+      setIsSavingTransfer(false);
     }
   };
 
@@ -520,10 +641,21 @@ export default function DispatchPortalPage() {
               <h1 className="text-base font-bold text-slate-900">{currentPage.title}</h1>
               <p className="text-xs text-slate-500 mt-0.5">{currentPage.subtitle}</p>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => {
+                  if (!trProduct && inventoryRows.length > 0) setTrProduct(inventoryRows[0].code);
+                  setShowTransferModal(true);
+                }}
+                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-slate-50"
+                style={{ borderColor: '#e5e7eb', color: '#0f172a' }}
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-indigo-600" />
+                Stock Transfer (Shop ↔ Warehouse)
+              </button>
               <button
                 onClick={() => setShowDirectPurchaseModal(true)}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl border transition hover:bg-slate-50"
+                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-slate-50"
                 style={{ borderColor: '#e5e7eb', color: '#0f172a' }}
               >
                 <Plus className="w-3.5 h-3.5 text-emerald-600" />
@@ -607,7 +739,7 @@ export default function DispatchPortalPage() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr style={{ background: '#f9fafb' }}>
-                        {['Design / Product', 'Source', 'Ready / Purchased', 'Dispatched Pcs', 'Available Stock', 'Action'].map((h) => (
+                        {['Design / Product', 'Source', 'Warehouse', 'Shop', 'Dispatched', 'Total Stock', 'Action'].map((h) => (
                           <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
                         ))}
                       </tr>
@@ -615,7 +747,7 @@ export default function DispatchPortalPage() {
                     <tbody className="divide-y divide-slate-100">
                       {filteredInventory.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="px-4 py-8 text-center text-slate-400">No ready inventory found</td>
+                          <td colSpan={7} className="px-4 py-8 text-center text-slate-400">No ready inventory found</td>
                         </tr>
                       ) : (
                         filteredInventory.map((item) => (
@@ -636,23 +768,85 @@ export default function DispatchPortalPage() {
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-3 font-semibold text-slate-700">{item.readyPcs.toLocaleString('en-IN')} pcs</td>
-                            <td className="px-4 py-3 font-semibold text-indigo-600">{item.dispatchedPcs.toLocaleString('en-IN')} pcs</td>
+                            <td className="px-4 py-3 font-bold text-indigo-700">{item.availableWh.toLocaleString('en-IN')} pcs</td>
+                            <td className="px-4 py-3 font-bold text-amber-600">{item.availableShop.toLocaleString('en-IN')} pcs</td>
+                            <td className="px-4 py-3 font-semibold text-slate-600">{item.dispatchedPcs.toLocaleString('en-IN')} pcs</td>
                             <td className="px-4 py-3 font-black text-emerald-600">{item.availablePcs.toLocaleString('en-IN')} pcs</td>
                             <td className="px-4 py-3">
-                              <button
-                                onClick={() => {
-                                  setDispatchProduct(item.code);
-                                  setUseCustomProduct(false);
-                                  setDispatchQty(item.availablePcs > 0 ? String(item.availablePcs) : '');
-                                  setActiveView('dispatch');
-                                }}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
-                                style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                              >
-                                <Truck className="w-3 h-3" /> Dispatch to Party
-                              </button>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={() => {
+                                    setTrProduct(item.code);
+                                    setShowTransferModal(true);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border text-slate-700 hover:bg-slate-50"
+                                  style={{ borderColor: '#e5e7eb' }}
+                                >
+                                  Transfer
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setDispatchProduct(item.code);
+                                    setUseCustomProduct(false);
+                                    setDispatchQty(item.availablePcs > 0 ? String(item.availablePcs) : '');
+                                    setActiveView('dispatch');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
+                                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                >
+                                  <Truck className="w-3 h-3" /> Dispatch
+                                </button>
+                              </div>
                             </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Stock Transfer History (Warehouse <-> Shop) */}
+              <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                <div className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#f3f4f6' }}>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">Stock Transfer Register ({stockTransfers.length})</div>
+                    <div className="text-xs text-slate-500">All stock movements between Warehouse and Shop</div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (!trProduct && inventoryRows.length > 0) setTrProduct(inventoryRows[0].code);
+                      setShowTransferModal(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> New Stock Transfer
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr style={{ background: '#f9fafb' }}>
+                        {['Transfer #', 'Date', 'Product / Design', 'From', 'To', 'Qty (Pcs)', 'Notes'].map((h) => (
+                          <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {stockTransfers.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-4 py-6 text-center text-slate-400">No stock transfers recorded yet</td>
+                        </tr>
+                      ) : (
+                        stockTransfers.map((tr) => (
+                          <tr key={tr.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-mono font-bold text-slate-800">{tr.id}</td>
+                            <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{tr.date}</td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{tr.product_name}</td>
+                            <td className="px-4 py-2.5 font-semibold text-amber-700">{tr.from_location}</td>
+                            <td className="px-4 py-2.5 font-semibold text-emerald-700">{tr.to_location}</td>
+                            <td className="px-4 py-2.5 font-black text-indigo-700">{tr.qty} pcs</td>
+                            <td className="px-4 py-2.5 text-slate-500">{tr.notes}</td>
                           </tr>
                         ))
                       )}
@@ -825,15 +1019,29 @@ export default function DispatchPortalPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="font-semibold text-slate-700 mb-1 block">Dispatch Date</label>
-                    <input
-                      type="date"
-                      value={dispatchDate}
-                      onChange={(e) => setDispatchDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border"
-                      style={{ borderColor: '#e5e7eb' }}
-                    />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="font-semibold text-slate-700 mb-1 block">Dispatch From</label>
+                      <select
+                        value={dispatchLocation}
+                        onChange={(e) => setDispatchLocation(e.target.value as 'Warehouse' | 'Shop')}
+                        className="w-full px-2.5 py-2 rounded-xl border bg-white font-bold"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        <option value="Warehouse">🏭 Warehouse</option>
+                        <option value="Shop">🏪 Shop</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="font-semibold text-slate-700 mb-1 block">Dispatch Date</label>
+                      <input
+                        type="date"
+                        value={dispatchDate}
+                        onChange={(e) => setDispatchDate(e.target.value)}
+                        className="w-full px-2.5 py-2 rounded-xl border"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -1221,14 +1429,59 @@ export default function DispatchPortalPage() {
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 mb-1 block">Supplier / Seller Name</label>
-                  <input
-                    value={dpSupplier}
-                    onChange={(e) => setDpSupplier(e.target.value)}
-                    placeholder="e.g. Jain Wholesale Market"
-                    className="w-full px-3 py-2 rounded-xl border"
-                    style={{ borderColor: '#e5e7eb' }}
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-slate-700">Supplier / Seller Name</label>
+                    <button
+                      type="button"
+                      onClick={() => setUseNewDpSupplier((v) => !v)}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
+                    >
+                      {useNewDpSupplier ? 'Select Saved Supplier' : '+ New Supplier'}
+                    </button>
+                  </div>
+                  {useNewDpSupplier || directSuppliers.length === 0 ? (
+                    <input
+                      required
+                      value={dpNewSupplierName}
+                      onChange={(e) => setDpNewSupplierName(e.target.value)}
+                      placeholder="Enter Supplier Name (auto-saved)…"
+                      className="w-full px-3 py-2 rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  ) : (
+                    <select
+                      required
+                      value={dpSupplier}
+                      onChange={(e) => setDpSupplier(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      <option value="">— Select Saved Supplier —</option>
+                      {directSuppliers.map((s) => (
+                        <option key={s.id} value={s.name}>{s.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1.5 block">Receive Into Location</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['Warehouse', 'Shop'] as const).map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        onClick={() => setDpLocation(loc)}
+                        className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                          dpLocation === loc
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                        style={dpLocation !== loc ? { borderColor: '#e5e7eb' } : undefined}
+                      >
+                        {loc === 'Warehouse' ? '🏭 Warehouse' : '🏪 Shop'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
@@ -1288,6 +1541,119 @@ export default function DispatchPortalPage() {
                     style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
                   >
                     {isSavingDp ? 'Saving…' : 'Add to Inventory'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Stock Transfer (Warehouse <-> Shop) Modal */}
+        {showTransferModal && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Stock Transfer (Warehouse ↔ Shop)</div>
+                  <div className="text-xs text-indigo-300">Move ready stock between Warehouse and Shop</div>
+                </div>
+                <button onClick={() => setShowTransferModal(false)}>
+                  <X className="w-4 h-4 text-slate-400 hover:text-white" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveStockTransfer} className="p-5 space-y-3.5 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Product / Design Code</label>
+                  <select
+                    required
+                    value={trProduct}
+                    onChange={(e) => setTrProduct(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                    style={{ borderColor: '#e5e7eb' }}
+                  >
+                    <option value="">— Select Product —</option>
+                    {inventoryRows.map((r) => (
+                      <option key={r.code} value={r.code}>
+                        {r.code} (WH: {r.availableWh} · Shop: {r.availableShop})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1.5 block">Transfer Direction</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTrDirection('WH_TO_SHOP')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                        trDirection === 'WH_TO_SHOP'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                      style={trDirection !== 'WH_TO_SHOP' ? { borderColor: '#e5e7eb' } : undefined}
+                    >
+                      🏭 Warehouse → 🏪 Shop
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTrDirection('SHOP_TO_WH')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                        trDirection === 'SHOP_TO_WH'
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                      style={trDirection !== 'SHOP_TO_WH' ? { borderColor: '#e5e7eb' } : undefined}
+                    >
+                      🏪 Shop → 🏭 Warehouse
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Qty (Pcs)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={trQty}
+                      onChange={(e) => setTrQty(e.target.value)}
+                      placeholder="50"
+                      className="w-full px-3 py-2 rounded-xl border font-bold"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Date</label>
+                    <input
+                      type="date"
+                      value={trDate}
+                      onChange={(e) => setTrDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Notes</label>
+                  <input
+                    value={trNotes}
+                    onChange={(e) => setTrNotes(e.target.value)}
+                    placeholder="Optional transfer note…"
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowTransferModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingTransfer}
+                    className="flex-1 py-2.5 rounded-xl text-white font-bold disabled:opacity-50"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    {isSavingTransfer ? 'Transferring…' : 'Confirm Transfer'}
                   </button>
                 </div>
               </form>
