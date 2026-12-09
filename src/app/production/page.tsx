@@ -48,6 +48,9 @@ interface LotRow {
   received_location?: string;
   printer_name?: string;
   printer_status?: string;
+  contractor_accepted?: boolean;
+  contractor_accepted_at?: string;
+  contractor_accepted_by?: string;
 }
 
 interface FabricBatch {
@@ -1284,6 +1287,29 @@ export default function ProductionPage() {
     }
   };
 
+  const handleAcceptLot = async (lot: LotRow) => {
+    try {
+      const res = await fetch('/api/production/lots', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'accept_lot',
+          lot_no: lot.lot_no,
+          contractor_name: user?.name || lot.worker_name,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Accepted Lot #${lot.lot_no} (${getGiven(lot)} pcs)`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not accept lot');
+      }
+    } catch {
+      showToast('Failed to accept lot');
+    }
+  };
+
   const openEditLot = (lot: LotRow) => {
     requireActionPassword(`Edit Lot #${lot.lot_no} & Receiving`, () => {
       setEditLotTarget(lot);
@@ -2122,6 +2148,19 @@ export default function ProductionPage() {
                             <td className="px-4 py-3">
                               <div className="font-bold text-slate-900">{lot.worker_name}</div>
                               <div className="text-[10px] text-slate-400">{lot.worker_hindi}</div>
+                              {!isCutOnlyLot(lot) && (
+                                <div className="mt-1">
+                                  {lot.contractor_accepted ? (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      ✓ Accepted ({given} pcs)
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                      ⏳ Awaiting Accept
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </td>
                             <td className="px-4 py-3 font-mono text-indigo-600 font-semibold">{lot.code}</td>
                             <td className="px-4 py-3 font-bold text-slate-800">{given}</td>
@@ -2145,7 +2184,19 @@ export default function ProductionPage() {
                             <td className="px-4 py-3 font-bold text-slate-800">₹{lot.wage_earned.toLocaleString('en-IN')}</td>
                             <td className="px-4 py-3">
                               {isContractor ? (
-                                <span className="text-[11px] font-semibold text-slate-400">View Only</span>
+                                !lot.contractor_accepted ? (
+                                  <button
+                                    onClick={() => handleAcceptLot(lot)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white shadow-sm"
+                                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                                  >
+                                    <Check className="w-3 h-3" /> Accept Lot ({given} pcs)
+                                  </button>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    <CheckCircle2 className="w-3 h-3" /> Accepted
+                                  </span>
+                                )
                               ) : (
                                 <div className="flex items-center gap-1.5">
                                   <button
@@ -2474,10 +2525,35 @@ export default function ProductionPage() {
                                   <span className={`w-1.5 h-1.5 rounded-full ${st.dot}`} />
                                   {st.label}
                                 </span>
+                                {!isCutOnlyLot(lot) && (
+                                  <div className="mt-1">
+                                    {lot.contractor_accepted ? (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        ✓ Accepted ({given} pcs)
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                        ⏳ Awaiting Accept
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3 py-2.5">
                                 {isContractor ? (
-                                  <span className="text-[10px] font-semibold text-slate-400">View Only</span>
+                                  !lot.contractor_accepted && !isCutOnlyLot(lot) ? (
+                                    <button
+                                      onClick={() => handleAcceptLot(lot)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white shadow-sm whitespace-nowrap"
+                                      style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                                    >
+                                      <Check className="w-3 h-3" /> Accept Lot ({given} pcs)
+                                    </button>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      <CheckCircle2 className="w-3 h-3" /> {lot.contractor_accepted ? 'Accepted' : 'View Only'}
+                                    </span>
+                                  )
                                 ) : (
                                   <div className="flex items-center gap-1.5">
                                     {isCutOnlyLot(lot) ? (

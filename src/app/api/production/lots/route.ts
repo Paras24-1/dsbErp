@@ -127,6 +127,16 @@ export async function PATCH(req: Request) {
       await writeStore(KEY, FILE, lots);
       return NextResponse.json({ success: true, lot });
     }
+
+    // Contractor accepts issued lot pieces
+    if (body.action === 'accept_lot') {
+      lot.contractor_accepted = true;
+      lot.contractor_accepted_at = new Date().toISOString();
+      lot.contractor_accepted_by = body.contractor_name || lot.worker_name || '';
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
     if (lot.status === 'cut_only' || (!lot.worker_id && String(lot.worker_name || '').toUpperCase().includes('UNASSIGNED'))) {
       return NextResponse.json(
         { success: false, error: `Lot #${lot_no} is Cut Only. Please assign a Job-Worker first before receiving.` },
