@@ -11,6 +11,7 @@ const DEFAULT_SALES = {
   direct_purchases: [],
   stock_transfers: [],
   direct_suppliers: [],
+  customer_grs: [],
 };
 
 async function getData() {
@@ -18,6 +19,7 @@ async function getData() {
   if (!Array.isArray(data.direct_purchases)) data.direct_purchases = [];
   if (!Array.isArray(data.stock_transfers)) data.stock_transfers = [];
   if (!Array.isArray(data.direct_suppliers)) data.direct_suppliers = [];
+  if (!Array.isArray(data.customer_grs)) data.customer_grs = [];
   return data;
 }
 
@@ -127,6 +129,46 @@ export async function POST(req: Request) {
       updatePartyBalances(data);
       await saveData(data);
       return NextResponse.json({ success: true, challan, ledgerEntry });
+    }
+
+    if (action === 'add_customer_gr') {
+      const partyName = String(body.party_name || '').trim();
+      const productName = String(body.product_name || '').trim().toUpperCase();
+      const qty = Math.max(0, Number(body.qty) || 0);
+      const rate = Math.max(0, Number(body.rate) || 0);
+      const amount = body.amount !== undefined && Number(body.amount) > 0 ? Number(body.amount) : qty * rate;
+      const location = body.location === 'Shop' ? 'Shop' : 'Warehouse';
+      if (!partyName || !productName || qty <= 0) {
+        return NextResponse.json({ success: false, error: 'Party, product, and qty > 0 are required' }, { status: 400 });
+      }
+      const gr = {
+        id: `CGR-${Date.now().toString().slice(-5)}`,
+        date: body.date || new Date().toISOString().slice(0, 10),
+        party_name: partyName,
+        product_name: productName,
+        qty,
+        rate,
+        amount,
+        location,
+        notes: String(body.notes || 'Goods Return (GR) from customer').trim(),
+      };
+      data.customer_grs.unshift(gr);
+
+      const ledgerEntry = {
+        id: `TXN-${Date.now().toString().slice(-4)}`,
+        date: gr.date,
+        party_name: partyName,
+        type: 'GR_RETURN',
+        description: `Customer GR (${qty} pcs ${productName} → ${location})`,
+        ref: gr.id,
+        debit: 0,
+        credit: amount,
+        payment_mode: 'GR Return',
+      };
+      data.accounting_ledger.unshift(ledgerEntry);
+      updatePartyBalances(data);
+      await saveData(data);
+      return NextResponse.json({ success: true, customer_gr: gr, ledgerEntry });
     }
 
     if (action === 'add_payment') {

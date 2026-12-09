@@ -552,6 +552,7 @@ export default function ProductionPage() {
 
   // Payment Modal
   const [showPayModal, setShowPayModal] = useState(false);
+  const [customerCollectedTotal, setCustomerCollectedTotal] = useState(0);
   const [selectedContractorForPay, setSelectedContractorForPay] = useState<ContractorStat | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMode, setPayMode] = useState('Cash');
@@ -752,12 +753,13 @@ export default function ProductionPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [lotsRes, workersRes, prodsRes, usersRes, fabRes] = await Promise.all([
+      const [lotsRes, workersRes, prodsRes, usersRes, fabRes, salesRes] = await Promise.all([
         fetch('/api/production/lots').then((r) => r.json()),
         fetch('/api/production/workers').then((r) => r.json()),
         fetch('/api/production/products').then((r) => r.json()),
         fetch('/api/production/users').then((r) => r.json()),
         fetch('/api/production/fabric').then((r) => r.json()),
+        fetch('/api/production/sales').then((r) => r.json()),
       ]);
       const matchContractor = (item: any) =>
         !user ||
@@ -782,6 +784,10 @@ export default function ProductionPage() {
         setFabricPayments(fabRes.fabricPayments || []);
         setFabricVendors(fabRes.fabricVendors || []);
         setFabricGrs(fabRes.fabricGrs || []);
+      }
+      if (salesRes?.success && salesRes.data?.parties) {
+        const collected = (salesRes.data.parties || []).reduce((s: number, p: any) => s + (Number(p.total_received) || 0), 0);
+        setCustomerCollectedTotal(collected);
       }
     } catch (err) {
       console.error('Fetch error:', err);
@@ -4792,6 +4798,15 @@ export default function ProductionPage() {
                 <button onClick={() => setShowPayModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
               <div className="p-5 space-y-4">
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-emerald-900">Customer Cash Pool</div>
+                    <div className="text-emerald-700">Collected: ₹{customerCollectedTotal.toLocaleString('en-IN')} · Paid: ₹{totalWagesPaid.toLocaleString('en-IN')}</div>
+                  </div>
+                  <div className="text-right font-black text-emerald-800">
+                    Avail: ₹{(customerCollectedTotal - totalWagesPaid).toLocaleString('en-IN')}
+                  </div>
+                </div>
                 {contractors.length > 1 && (
                   <div>
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Select Contractor</label>

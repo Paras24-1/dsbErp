@@ -100,6 +100,18 @@ interface DirectSupplier {
   city?: string;
 }
 
+interface CustomerGr {
+  id: string;
+  date: string;
+  party_name: string;
+  product_name: string;
+  qty: number;
+  rate: number;
+  amount: number;
+  location: 'Warehouse' | 'Shop';
+  notes: string;
+}
+
 const NAV_ITEMS = [
   { id: 'inventory' as const, label: 'Inventory', icon: Package },
   { id: 'dispatch' as const, label: 'Party Dispatch', icon: Truck },
@@ -117,6 +129,8 @@ export default function DispatchPortalPage() {
   const [directPurchases, setDirectPurchases] = useState<DirectPurchase[]>([]);
   const [stockTransfers, setStockTransfers] = useState<StockTransfer[]>([]);
   const [directSuppliers, setDirectSuppliers] = useState<DirectSupplier[]>([]);
+  const [customerGrs, setCustomerGrs] = useState<CustomerGr[]>([]);
+  const [contractorPaidTotal, setContractorPaidTotal] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [inventorySearch, setInventorySearch] = useState('');
@@ -160,6 +174,17 @@ export default function DispatchPortalPage() {
   const [isSavingTransfer, setIsSavingTransfer] = useState(false);
   const [dispatchLocation, setDispatchLocation] = useState<'Warehouse' | 'Shop'>('Warehouse');
 
+  // Customer GR (Goods Return from Party) Modal
+  const [showCustomerGrModal, setShowCustomerGrModal] = useState(false);
+  const [cgrParty, setCgrParty] = useState('');
+  const [cgrProduct, setCgrProduct] = useState('');
+  const [cgrQty, setCgrQty] = useState('');
+  const [cgrRate, setCgrRate] = useState('');
+  const [cgrLocation, setCgrLocation] = useState<'Warehouse' | 'Shop'>('Warehouse');
+  const [cgrDate, setCgrDate] = useState(new Date().toISOString().slice(0, 10));
+  const [cgrNotes, setCgrNotes] = useState('');
+  const [isSavingCgr, setIsSavingCgr] = useState(false);
+
   // Printable Challan Modal
   const [activePrintChallan, setActivePrintChallan] = useState<Challan | null>(null);
 
@@ -179,9 +204,10 @@ export default function DispatchPortalPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [salesRes, lotsRes] = await Promise.all([
+      const [salesRes, lotsRes, workersRes] = await Promise.all([
         fetch('/api/production/sales').then((r) => r.json()),
         fetch('/api/production/lots').then((r) => r.json()),
+        fetch('/api/production/workers').then((r) => r.json()),
       ]);
       if (salesRes.success) {
         const fetchedParties: Party[] = salesRes.data.parties || [];
@@ -191,12 +217,17 @@ export default function DispatchPortalPage() {
         setDirectPurchases(salesRes.data.direct_purchases || []);
         setStockTransfers(salesRes.data.stock_transfers || []);
         setDirectSuppliers(salesRes.data.direct_suppliers || []);
+        setCustomerGrs(salesRes.data.customer_grs || []);
         if (!dispatchParty && fetchedParties.length > 0) {
           setDispatchParty(fetchedParties[0].name);
         }
       }
       if (lotsRes.success) {
         setLots(lotsRes.lots || []);
+      }
+      if (workersRes.success) {
+        const paid = (workersRes.payments || []).reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0);
+        setContractorPaidTotal(paid);
       }
     } catch (err) {
       console.error('Failed to fetch dispatch data:', err);
@@ -299,6 +330,17 @@ export default function DispatchPortalPage() {
       }
     });
 
+    customerGrs.forEach((gr) => {
+      const q = Number(gr.qty) || 0;
+      if (q <= 0) return;
+      const code = (gr.product_name || '').trim().toUpperCase();
+      if (!code) return;
+      const row = ensure(code);
+      row.readyPcs += q;
+      if (gr.location === 'Shop') row.shopRaw += q;
+      else row.whRaw += q;
+    });
+
     return Object.values(map)
       .map((row) => {
         const avWh = Math.max(0, row.whRaw - (dispatchedWh[row.code] || 0));
@@ -311,7 +353,7 @@ export default function DispatchPortalPage() {
         };
       })
       .sort((a, b) => b.availablePcs - a.availablePcs);
-  }, [lots, directPurchases, stockTransfers, challans]);
+  }, [lots, directPurchases, stockTransfers, customerGrs, challans]);
 
   const filteredInventory = useMemo(() => {
     const q = inventorySearch.trim().toLowerCase();
@@ -502,6 +544,48 @@ export default function DispatchPortalPage() {
     }
   };
 
+  const handleSaveCustomerGr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const partyName = cgrParty.trim();
+    const product = cgrProduct.trim().toUpperCase();
+    const qty = Math.max(0, Number(cgrQty) || 0);
+    const rate = Math.max(0, Number(cgrRate) || 0);
+    if (!partyName || !product || qty <= 0) {
+      showToast('Select party, product, and return qty > 0');
+      return;
+    }
+    setIsSavingCgr(true);
+    try {
+      const res = await fetch('/api/production/sales', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'add_customer_gr',
+          party_name: partyName,
+          product_name: product,
+          qty,
+          rate,
+          location: cgrLocation,
+          date: cgrDate,
+          notes: cgrNotes.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Customer GR recorded: ${qty} pcs ${product} returned by ${partyName} → ${cgrLocation}`);
+        setShowCustomerGrModal(false);
+        setCgrQty('');
+        setCgrRate('');
+        setCgrNotes('');
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not record customer GR');
+      }
+    } finally {
+      setIsSavingCgr(false);
+    }
+  };
+
   const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPartyForPay || !paymentAmount) return;
@@ -644,6 +728,18 @@ export default function DispatchPortalPage() {
               <p className="text-xs text-slate-500 mt-0.5">{currentPage.subtitle}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => {
+                  if (!cgrParty && parties.length > 0) setCgrParty(parties[0].name);
+                  if (!cgrProduct && inventoryRows.length > 0) setCgrProduct(inventoryRows[0].code);
+                  setShowCustomerGrModal(true);
+                }}
+                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-rose-50"
+                style={{ borderColor: '#fecdd3', color: '#be123c' }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Customer GR (Return)
+              </button>
               <button
                 onClick={() => {
                   if (!trProduct && inventoryRows.length > 0) setTrProduct(inventoryRows[0].code);
@@ -1208,6 +1304,27 @@ export default function DispatchPortalPage() {
           {/* VIEW 3: PARTY ACCOUNTS */}
           {!loading && activeView === 'accounting' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
+              {/* Cash Pool Banner: Customer Cash -> Contractor Payments */}
+              <div className="rounded-2xl border bg-gradient-to-r from-emerald-50 via-white to-indigo-50 p-4 flex flex-wrap items-center justify-between gap-4" style={{ borderColor: '#a7f3d0' }}>
+                <div>
+                  <div className="text-xs font-black uppercase tracking-wider text-emerald-800">Cash Flow Pool (Customer Receipts → Contractor Payments)</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">Payments collected from customers are used to pay job-work contractors</div>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs">
+                  <div>
+                    <span className="text-slate-500">Customer Collected:</span>{' '}
+                    <b className="text-emerald-700">₹{totalCollectedValue.toLocaleString('en-IN')}</b>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Paid to Contractors:</span>{' '}
+                    <b className="text-indigo-700">₹{contractorPaidTotal.toLocaleString('en-IN')}</b>
+                  </div>
+                  <div className="px-3 py-1 rounded-xl bg-white border border-emerald-200 font-black text-slate-900">
+                    Net Cash Balance: ₹{(totalCollectedValue - contractorPaidTotal).toLocaleString('en-IN')}
+                  </div>
+                </div>
+              </div>
+
               {/* Filter Tabs: All / Payment Pending / Payment Received */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1302,6 +1419,19 @@ export default function DispatchPortalPage() {
                         <CreditCard className="w-3.5 h-3.5" />
                         Enter Credit Payment
                       </button>
+                      {hasDue && (
+                        <button
+                          onClick={() => {
+                            setCgrParty(p.name);
+                            if (!cgrProduct && inventoryRows.length > 0) setCgrProduct(inventoryRows[0].code);
+                            setShowCustomerGrModal(true);
+                          }}
+                          className="w-full py-1.5 rounded-xl text-[11px] font-bold border text-rose-600 hover:bg-rose-50 transition"
+                          style={{ borderColor: '#fecdd3' }}
+                        >
+                          Goods Return (GR from {p.name})
+                        </button>
+                      )}
                     </div>
                   );
                 })}
@@ -1342,6 +1472,57 @@ export default function DispatchPortalPage() {
                           <td className="px-4 py-3 font-bold text-emerald-600">{txn.credit > 0 ? `₹${txn.credit.toLocaleString('en-IN')}` : '-'}</td>
                         </tr>
                       ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Customer GR (Goods Return) Register */}
+              <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                <div className="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#f3f4f6' }}>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">Customer GR (Goods Return) Register ({customerGrs.length})</div>
+                    <div className="text-xs text-slate-500">Returned goods credit party balance and add pieces back to Warehouse/Shop inventory</div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (!cgrParty && parties.length > 0) setCgrParty(parties[0].name);
+                      if (!cgrProduct && inventoryRows.length > 0) setCgrProduct(inventoryRows[0].code);
+                      setShowCustomerGrModal(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700"
+                  >
+                    + Record Customer GR
+                  </button>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr style={{ background: '#f9fafb' }}>
+                        {['GR #', 'Date', 'Party Name', 'Product', 'Return Qty', 'Credit Value', 'Stock Into', 'Notes'].map((h) => (
+                          <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {customerGrs.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-6 text-center text-slate-400">No customer goods returns recorded yet</td>
+                        </tr>
+                      ) : (
+                        customerGrs.map((gr) => (
+                          <tr key={gr.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-mono font-bold text-rose-600">{gr.id}</td>
+                            <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{gr.date}</td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{gr.party_name}</td>
+                            <td className="px-4 py-2.5 font-semibold text-slate-800">{gr.product_name}</td>
+                            <td className="px-4 py-2.5 font-black text-rose-600">+{gr.qty} pcs</td>
+                            <td className="px-4 py-2.5 font-bold text-emerald-600">₹{Number(gr.amount).toLocaleString('en-IN')}</td>
+                            <td className="px-4 py-2.5 font-semibold text-indigo-700">{gr.location}</td>
+                            <td className="px-4 py-2.5 text-slate-500">{gr.notes}</td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1751,6 +1932,139 @@ export default function DispatchPortalPage() {
                     style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
                     {isSavingTransfer ? 'Transferring…' : 'Confirm Transfer'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Customer GR (Goods Return) Modal */}
+        {showCustomerGrModal && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#7f1d1d' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Customer GR (Goods Return)</div>
+                  <div className="text-xs text-rose-200">Credits party account &amp; returns pieces back to stock</div>
+                </div>
+                <button onClick={() => setShowCustomerGrModal(false)}>
+                  <X className="w-4 h-4 text-rose-200 hover:text-white" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveCustomerGr} className="p-5 space-y-3.5 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Party Name</label>
+                  <input
+                    required
+                    list="cgr-party-list"
+                    value={cgrParty}
+                    onChange={(e) => setCgrParty(e.target.value)}
+                    placeholder="Select or type party name…"
+                    className="w-full px-3 py-2 rounded-xl border font-semibold"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                  <datalist id="cgr-party-list">
+                    {parties.map((p) => (
+                      <option key={p.id} value={p.name} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Returned Product / Design Code</label>
+                  <input
+                    required
+                    list="cgr-product-list"
+                    value={cgrProduct}
+                    onChange={(e) => setCgrProduct(e.target.value)}
+                    placeholder="Select or type product code…"
+                    className="w-full px-3 py-2 rounded-xl border font-semibold"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                  <datalist id="cgr-product-list">
+                    {inventoryRows.map((r) => (
+                      <option key={r.code} value={r.code} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Return Qty (Pcs)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={cgrQty}
+                      onChange={(e) => setCgrQty(e.target.value)}
+                      placeholder="50"
+                      className="w-full px-3 py-2 rounded-xl border font-bold"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Rate (₹/pc)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={cgrRate}
+                      onChange={(e) => setCgrRate(e.target.value)}
+                      placeholder="340"
+                      className="w-full px-3 py-2 rounded-xl border font-bold"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Date</label>
+                    <input
+                      type="date"
+                      value={cgrDate}
+                      onChange={(e) => setCgrDate(e.target.value)}
+                      className="w-full px-2 py-2 rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1.5 block">Return Stock Into</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['Warehouse', 'Shop'] as const).map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        onClick={() => setCgrLocation(loc)}
+                        className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                          cgrLocation === loc
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                        style={cgrLocation !== loc ? { borderColor: '#e5e7eb' } : undefined}
+                      >
+                        {loc === 'Warehouse' ? '🏭 Warehouse' : '🏪 Shop'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Notes</label>
+                  <input
+                    value={cgrNotes}
+                    onChange={(e) => setCgrNotes(e.target.value)}
+                    placeholder="Reason for return…"
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setShowCustomerGrModal(false)} className="flex-1 py-2.5 rounded-xl border font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingCgr}
+                    className="flex-1 py-2.5 rounded-xl text-white font-bold disabled:opacity-50"
+                    style={{ background: 'linear-gradient(135deg,#e11d48,#be123c)' }}
+                  >
+                    {isSavingCgr ? 'Saving…' : 'Save Customer GR'}
                   </button>
                 </div>
               </form>
