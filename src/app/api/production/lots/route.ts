@@ -137,6 +137,41 @@ export async function PATCH(req: Request) {
       await writeStore(KEY, FILE, lots);
       return NextResponse.json({ success: true, lot });
     }
+
+    // Contractor submits a finished-pieces deposit request (awaiting Admin approval)
+    if (body.action === 'submit_deposit') {
+      const given = Number(lot.given_qty ?? lot.pieces) || 0;
+      const curRec = Number(lot.received_qty ?? 0) || 0;
+      const curRej = Number(lot.rejection_qty ?? 0) || 0;
+      const curShort = Number(lot.shortage_qty ?? 0) || 0;
+      const pending = Math.max(0, given - (curRec + curRej + curShort));
+      const qty = Math.max(0, Number(body.qty) || 0);
+      if (qty <= 0 || qty > pending) {
+        return NextResponse.json(
+          { success: false, error: `Deposit qty (${qty}) must be between 1 and ${pending} pending pcs.` },
+          { status: 400 }
+        );
+      }
+      lot.pending_deposit = {
+        id: `DEP-${Date.now().toString().slice(-5)}`,
+        qty,
+        location: body.location === 'Shop' ? 'Shop' : 'Warehouse',
+        date: body.date || new Date().toISOString().slice(0, 10),
+        notes: String(body.notes || '').trim(),
+        submitted_by: body.contractor_name || lot.worker_name || '',
+      };
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
+
+    // Admin rejects/clears a pending deposit request
+    if (body.action === 'reject_deposit') {
+      lot.pending_deposit = null;
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
     if (lot.status === 'cut_only' || (!lot.worker_id && String(lot.worker_name || '').toUpperCase().includes('UNASSIGNED'))) {
       return NextResponse.json(
         { success: false, error: `Lot #${lot_no} is Cut Only. Please assign a Job-Worker first before receiving.` },
@@ -192,6 +227,9 @@ export async function PATCH(req: Request) {
     }
     lot.wage_earned = nextReceived * (Number(lot.stitching_rate) || 0);
     lot.status = totalAccounted >= given ? 'verified' : nextReceived > 0 ? 'stitching' : 'cutting';
+    if (body.clear_pending_deposit) {
+      lot.pending_deposit = null;
+    }
 
     lots[idx] = lot;
     await writeStore(KEY, FILE, lots);

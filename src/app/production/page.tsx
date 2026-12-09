@@ -51,6 +51,14 @@ interface LotRow {
   contractor_accepted?: boolean;
   contractor_accepted_at?: string;
   contractor_accepted_by?: string;
+  pending_deposit?: {
+    id: string;
+    qty: number;
+    location: 'Warehouse' | 'Shop';
+    date: string;
+    notes: string;
+    submitted_by: string;
+  } | null;
 }
 
 interface FabricBatch {
@@ -500,6 +508,11 @@ export default function ProductionPage() {
   const [receiveDateInput, setReceiveDateInput] = useState(new Date().toISOString().slice(0, 10));
   const [receiveNoteInput, setReceiveNoteInput] = useState('');
   const [receiveLocation, setReceiveLocation] = useState<'Warehouse' | 'Shop'>('Warehouse');
+  const [depositModalLot, setDepositModalLot] = useState<LotRow | null>(null);
+  const [depositQty, setDepositQty] = useState('');
+  const [depositLocation, setDepositLocation] = useState<'Warehouse' | 'Shop'>('Warehouse');
+  const [depositNotes, setDepositNotes] = useState('');
+  const [isSavingDeposit, setIsSavingDeposit] = useState(false);
   const [receiveContractorFilter, setReceiveContractorFilter] = useState('ALL');
   const [autoSendReceiveWhatsApp, setAutoSendReceiveWhatsApp] = useState(true);
   const [printReceiveReceipt, setPrintReceiveReceipt] = useState<{
@@ -1310,6 +1323,105 @@ export default function ProductionPage() {
     }
   };
 
+  const handleSubmitDeposit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!depositModalLot) return;
+    const qty = Math.max(0, Number(depositQty) || 0);
+    const pending = getPending(depositModalLot);
+    if (qty <= 0 || qty > pending) {
+      showToast(`Enter pieces between 1 and ${pending}`);
+      return;
+    }
+    setIsSavingDeposit(true);
+    try {
+      const res = await fetch('/api/production/lots', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'submit_deposit',
+          lot_no: depositModalLot.lot_no,
+          qty,
+          location: depositLocation,
+          notes: depositNotes.trim(),
+          contractor_name: user?.name || depositModalLot.worker_name,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Deposit request sent for Lot #${depositModalLot.lot_no} (${qty} pcs → ${depositLocation})`);
+        setDepositModalLot(null);
+        setDepositQty('');
+        setDepositNotes('');
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not submit deposit');
+      }
+    } finally {
+      setIsSavingDeposit(false);
+    }
+  };
+
+  const handleAcceptDeposit = async (lot: LotRow) => {
+    if (!lot.pending_deposit) return;
+    const dep = lot.pending_deposit;
+    const pending = getPending(lot);
+    try {
+      const res = await fetch('/api/production/lots', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lot_no: lot.lot_no,
+          add_received_qty: dep.qty,
+          add_rejection_qty: 0,
+          add_shortage_qty: 0,
+          received_date: dep.date || new Date().toISOString().slice(0, 10),
+          receive_location: dep.location,
+          closure_note: dep.notes || `Accepted contractor deposit (${dep.qty} pcs)`,
+          clear_pending_deposit: true,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Accepted ${dep.qty} pcs deposit on Lot #${lot.lot_no} (${dep.location})`);
+        setPrintReceiveReceipt({
+          id: `REC-${Date.now().toString().slice(-5)}`,
+          date: dep.date || new Date().toISOString().slice(0, 10),
+          lot_no: lot.lot_no,
+          code: lot.code,
+          worker_id: lot.worker_id || '',
+          worker_name: lot.worker_name,
+          good_recd: dep.qty,
+          rejection: 0,
+          shortage: 0,
+          remaining_pending: Math.max(0, pending - dep.qty),
+          notes: dep.notes || `Contractor deposit accepted → ${dep.location}`,
+        });
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not accept deposit');
+      }
+    } catch {
+      showToast('Failed to accept deposit');
+    }
+  };
+
+  const handleRejectDeposit = async (lot: LotRow) => {
+    try {
+      const res = await fetch('/api/production/lots', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reject_deposit', lot_no: lot.lot_no }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Rejected deposit request on Lot #${lot.lot_no}`);
+        await fetchData();
+      }
+    } catch {
+      showToast('Failed to reject deposit');
+    }
+  };
+
   const openEditLot = (lot: LotRow) => {
     requireActionPassword(`Edit Lot #${lot.lot_no} & Receiving`, () => {
       setEditLotTarget(lot);
@@ -2089,6 +2201,26 @@ export default function ProductionPage() {
                 })}
               </div>
 
+              {/* Pending Contractor Deposits Banner (Admin Approval) */}
+              {!isContractor && lots.some((l) => l.pending_deposit) && (
+                <div className="rounded-2xl border border-indigo-300 bg-indigo-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-indigo-950">
+                      {lots.filter((l) => l.pending_deposit).length} Contractor Deposit(s) Waiting for Your Acceptance
+                    </div>
+                    <div className="text-xs text-indigo-700">
+                      Contractors have submitted finished pieces — review &amp; click &ldquo;Accept Deposit&rdquo; below to credit wages and add to stock.
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setActiveView('list')}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                  >
+                    Review in Lots →
+                  </button>
+                </div>
+              )}
+
               {/* Cut-Only Unassigned Lots Banner */}
               {!isContractor && lots.some(isCutOnlyLot) && (
                 <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
@@ -2192,13 +2324,46 @@ export default function ProductionPage() {
                                   >
                                     <Check className="w-3 h-3" /> Accept Lot ({given} pcs)
                                   </button>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    <CheckCircle2 className="w-3 h-3" /> Accepted
+                                ) : lot.pending_deposit ? (
+                                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    ⏳ Deposit Sent ({lot.pending_deposit.qty} pcs → {lot.pending_deposit.location})
                                   </span>
+                                ) : (
+                                  <button
+                                    onClick={() => {
+                                      setDepositModalLot(lot);
+                                      setDepositQty(String(pending));
+                                      setDepositLocation('Warehouse');
+                                      setDepositNotes('');
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-white shadow-sm"
+                                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                  >
+                                    <Send className="w-3 h-3" /> Deposit Pcs
+                                  </button>
                                 )
                               ) : (
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {lot.pending_deposit && (
+                                    <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg">
+                                      <span className="text-[10px] font-bold text-emerald-800">
+                                        Deposit: {lot.pending_deposit.qty} ({lot.pending_deposit.location})
+                                      </span>
+                                      <button
+                                        onClick={() => handleAcceptDeposit(lot)}
+                                        className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold"
+                                      >
+                                        Accept
+                                      </button>
+                                      <button
+                                        onClick={() => handleRejectDeposit(lot)}
+                                        title="Reject Deposit"
+                                        className="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 text-[10px] font-bold"
+                                      >
+                                        ✕
+                                      </button>
+                                    </div>
+                                  )}
                                   <button
                                     onClick={() => { setReceiveLot(lot); setReceiveQtyInput(String(Math.min(50, pending))); }}
                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white"
@@ -2549,13 +2714,50 @@ export default function ProductionPage() {
                                     >
                                       <Check className="w-3 h-3" /> Accept Lot ({given} pcs)
                                     </button>
+                                  ) : lot.pending_deposit ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 whitespace-nowrap">
+                                      ⏳ Deposit Sent ({lot.pending_deposit.qty} pcs)
+                                    </span>
+                                  ) : lot.contractor_accepted && pending > 0 ? (
+                                    <button
+                                      onClick={() => {
+                                        setDepositModalLot(lot);
+                                        setDepositQty(String(pending));
+                                        setDepositLocation('Warehouse');
+                                        setDepositNotes('');
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold text-white shadow-sm whitespace-nowrap"
+                                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                    >
+                                      <Send className="w-3 h-3" /> Deposit Pcs
+                                    </button>
                                   ) : (
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                       <CheckCircle2 className="w-3 h-3" /> {lot.contractor_accepted ? 'Accepted' : 'View Only'}
                                     </span>
                                   )
                                 ) : (
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {lot.pending_deposit && (
+                                      <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                                        <span className="text-[10px] font-bold text-emerald-800 whitespace-nowrap">
+                                          Deposit: {lot.pending_deposit.qty} ({lot.pending_deposit.location})
+                                        </span>
+                                        <button
+                                          onClick={() => handleAcceptDeposit(lot)}
+                                          className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold"
+                                        >
+                                          Accept
+                                        </button>
+                                        <button
+                                          onClick={() => handleRejectDeposit(lot)}
+                                          title="Reject Deposit"
+                                          className="px-1.5 py-0.5 rounded bg-rose-100 hover:bg-rose-200 text-rose-700 text-[10px] font-bold"
+                                        >
+                                          ✕
+                                        </button>
+                                      </div>
+                                    )}
                                     {isCutOnlyLot(lot) ? (
                                       <button
                                         onClick={() => {
@@ -4749,6 +4951,79 @@ export default function ProductionPage() {
             </div>
           );
         })()}
+
+        {/* Contractor Deposit Finished Pieces Modal */}
+        {isContractor && depositModalLot && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Deposit Finished Pieces — Lot #{depositModalLot.lot_no}</div>
+                  <div className="text-[11px] text-indigo-300">{depositModalLot.code} · {getPending(depositModalLot)} pcs pending</div>
+                </div>
+                <button onClick={() => setDepositModalLot(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <form onSubmit={handleSubmitDeposit} className="p-5 space-y-3.5 text-xs">
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Pieces to Deposit</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={getPending(depositModalLot)}
+                    required
+                    value={depositQty}
+                    onChange={(e) => setDepositQty(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-black rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1.5 block">Depositing At</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['Warehouse', 'Shop'] as const).map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        onClick={() => setDepositLocation(loc)}
+                        className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                          depositLocation === loc
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                        style={depositLocation !== loc ? { borderColor: '#e5e7eb' } : undefined}
+                      >
+                        {loc === 'Warehouse' ? '🏭 Warehouse' : '🏪 Shop'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Notes (Optional)</label>
+                  <input
+                    value={depositNotes}
+                    onChange={(e) => setDepositNotes(e.target.value)}
+                    placeholder="e.g. Sent via tempo / challan"
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setDepositModalLot(null)} className="flex-1 py-2.5 rounded-xl border font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSavingDeposit}
+                    className="flex-1 py-2.5 rounded-xl text-white font-bold disabled:opacity-50"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    {isSavingDeposit ? 'Sending…' : 'Send Deposit for Approval'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {/* Edit Lot & Receiving Modal */}
         {editLotTarget && (
