@@ -131,6 +131,7 @@ export default function DispatchPortalPage() {
   const [directSuppliers, setDirectSuppliers] = useState<DirectSupplier[]>([]);
   const [customerGrs, setCustomerGrs] = useState<CustomerGr[]>([]);
   const [contractorPaidTotal, setContractorPaidTotal] = useState<number>(0);
+  const [fabricCashPaidTotal, setFabricCashPaidTotal] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [inventorySearch, setInventorySearch] = useState('');
@@ -204,10 +205,11 @@ export default function DispatchPortalPage() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [salesRes, lotsRes, workersRes] = await Promise.all([
+      const [salesRes, lotsRes, workersRes, fabRes] = await Promise.all([
         fetch('/api/production/sales').then((r) => r.json()),
         fetch('/api/production/lots').then((r) => r.json()),
         fetch('/api/production/workers').then((r) => r.json()),
+        fetch('/api/production/fabric').then((r) => r.json()),
       ]);
       if (salesRes.success) {
         const fetchedParties: Party[] = salesRes.data.parties || [];
@@ -226,8 +228,16 @@ export default function DispatchPortalPage() {
         setLots(lotsRes.lots || []);
       }
       if (workersRes.success) {
-        const paid = (workersRes.payments || []).reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0);
-        setContractorPaidTotal(paid);
+        const paidCash = (workersRes.payments || [])
+          .filter((p: any) => (p.mode || 'Cash') === 'Cash')
+          .reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0);
+        setContractorPaidTotal(paidCash);
+      }
+      if (fabRes.success) {
+        const fabCash = (fabRes.fabricPayments || [])
+          .filter((p: any) => (p.mode || 'Cash') === 'Cash')
+          .reduce((s: number, p: any) => s + (Number(p.amount) || 0), 0);
+        setFabricCashPaidTotal(fabCash);
       }
     } catch (err) {
       console.error('Failed to fetch dispatch data:', err);
@@ -1304,26 +1314,38 @@ export default function DispatchPortalPage() {
           {/* VIEW 3: PARTY ACCOUNTS */}
           {!loading && activeView === 'accounting' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
-              {/* Cash Pool Banner: Customer Cash -> Contractor Payments */}
-              <div className="rounded-2xl border bg-gradient-to-r from-emerald-50 via-white to-indigo-50 p-4 flex flex-wrap items-center justify-between gap-4" style={{ borderColor: '#a7f3d0' }}>
-                <div>
-                  <div className="text-xs font-black uppercase tracking-wider text-emerald-800">Cash Flow Pool (Customer Receipts → Contractor Payments)</div>
-                  <div className="text-[11px] text-slate-600 mt-0.5">Payments collected from customers are used to pay job-work contractors</div>
-                </div>
-                <div className="flex flex-wrap items-center gap-4 text-xs">
-                  <div>
-                    <span className="text-slate-500">Customer Collected:</span>{' '}
-                    <b className="text-emerald-700">₹{totalCollectedValue.toLocaleString('en-IN')}</b>
+              {/* Cash in Hand Banner (Strictly Cash Mode: Customer Cash - Contractor Cash - Fabric Cash) */}
+              {(() => {
+                const customerCashIn = ledger
+                  .filter((t) => Number(t.credit) > 0 && t.payment_mode === 'Cash')
+                  .reduce((s, t) => s + (Number(t.credit) || 0), 0);
+                const cashInHand = customerCashIn - contractorPaidTotal - fabricCashPaidTotal;
+                return (
+                  <div className="rounded-2xl border bg-gradient-to-r from-emerald-50 via-white to-indigo-50 p-4 flex flex-wrap items-center justify-between gap-4" style={{ borderColor: '#a7f3d0' }}>
+                    <div>
+                      <div className="text-xs font-black uppercase tracking-wider text-emerald-800">Cash in Hand (Strictly Cash Mode)</div>
+                      <div className="text-[11px] text-slate-600 mt-0.5">Excludes UPI/Bank/Cheque &amp; Customer GR — Customer Cash minus Contractor &amp; Fabric Cash</div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs">
+                      <div>
+                        <span className="text-slate-500">Customer Cash In:</span>{' '}
+                        <b className="text-emerald-700">₹{customerCashIn.toLocaleString('en-IN')}</b>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Contractor Cash:</span>{' '}
+                        <b className="text-indigo-700">₹{contractorPaidTotal.toLocaleString('en-IN')}</b>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Fabric Cash:</span>{' '}
+                        <b className="text-amber-700">₹{fabricCashPaidTotal.toLocaleString('en-IN')}</b>
+                      </div>
+                      <div className="px-3 py-1 rounded-xl bg-white border border-emerald-200 font-black text-slate-900">
+                        Cash in Hand: ₹{cashInHand.toLocaleString('en-IN')}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-slate-500">Paid to Contractors:</span>{' '}
-                    <b className="text-indigo-700">₹{contractorPaidTotal.toLocaleString('en-IN')}</b>
-                  </div>
-                  <div className="px-3 py-1 rounded-xl bg-white border border-emerald-200 font-black text-slate-900">
-                    Net Cash Balance: ₹{(totalCollectedValue - contractorPaidTotal).toLocaleString('en-IN')}
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Filter Tabs: All / Payment Pending / Payment Received */}
               <div className="flex flex-wrap items-center justify-between gap-3">

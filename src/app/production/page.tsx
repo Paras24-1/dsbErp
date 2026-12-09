@@ -785,9 +785,11 @@ export default function ProductionPage() {
         setFabricVendors(fabRes.fabricVendors || []);
         setFabricGrs(fabRes.fabricGrs || []);
       }
-      if (salesRes?.success && salesRes.data?.parties) {
-        const collected = (salesRes.data.parties || []).reduce((s: number, p: any) => s + (Number(p.total_received) || 0), 0);
-        setCustomerCollectedTotal(collected);
+      if (salesRes?.success && salesRes.data?.accounting_ledger) {
+        const cashCollected = (salesRes.data.accounting_ledger || [])
+          .filter((t: any) => Number(t.credit) > 0 && t.payment_mode === 'Cash')
+          .reduce((s: number, t: any) => s + (Number(t.credit) || 0), 0);
+        setCustomerCollectedTotal(cashCollected);
       }
     } catch (err) {
       console.error('Fetch error:', err);
@@ -4798,15 +4800,28 @@ export default function ProductionPage() {
                 <button onClick={() => setShowPayModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
               <div className="p-5 space-y-4">
-                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-emerald-900">Customer Cash Pool</div>
-                    <div className="text-emerald-700">Collected: ₹{customerCollectedTotal.toLocaleString('en-IN')} · Paid: ₹{totalWagesPaid.toLocaleString('en-IN')}</div>
-                  </div>
-                  <div className="text-right font-black text-emerald-800">
-                    Avail: ₹{(customerCollectedTotal - totalWagesPaid).toLocaleString('en-IN')}
-                  </div>
-                </div>
+                {(() => {
+                  const contractorCashPaid = payments
+                    .filter((p) => (p.mode || 'Cash') === 'Cash')
+                    .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                  const fabricCashPaid = fabricPayments
+                    .filter((p) => (p.mode || 'Cash') === 'Cash')
+                    .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                  const cashInHand = customerCollectedTotal - contractorCashPaid - fabricCashPaid;
+                  return (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-emerald-900">Cash in Hand (Strictly Cash)</div>
+                        <div className="text-emerald-700">
+                          In: ₹{customerCollectedTotal.toLocaleString('en-IN')} · Out: ₹{(contractorCashPaid + fabricCashPaid).toLocaleString('en-IN')}
+                        </div>
+                      </div>
+                      <div className="text-right font-black text-emerald-800">
+                        Avail: ₹{cashInHand.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {contractors.length > 1 && (
                   <div>
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Select Contractor</label>
