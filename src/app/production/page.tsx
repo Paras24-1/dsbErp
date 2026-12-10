@@ -43,6 +43,14 @@ interface LotRow {
   fabric_id?: string;
   fabric_name?: string;
   fabric_consumed_mtr?: number;
+  fabric_2_id?: string;
+  fabric_2_name?: string;
+  fabric_2_consumed_mtr?: number;
+  cutting_rate?: number;
+  fabric_cost_per_pc?: number;
+  cost_price_per_pc?: number;
+  retail_price?: number;
+  barcode?: string;
   warehouse_recd_qty?: number;
   shop_recd_qty?: number;
   received_location?: string;
@@ -173,6 +181,7 @@ interface ErpUser {
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: Gauge },
   { id: 'list', label: 'Job-Work Lots', icon: List },
+  { id: 'lot_register', label: 'Lot Register', icon: BookOpen },
   { id: 'kanban', label: 'Stage Board', icon: LayoutGrid },
   { id: 'wages', label: 'Contractors', icon: Wallet },
   { id: 'daybook', label: 'Day Book & Parchi', icon: Calendar },
@@ -197,7 +206,7 @@ export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const isContractor = role === 'contractor';
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'assistant' | 'users'
+    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'assistant' | 'users'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -564,6 +573,15 @@ export default function ProductionPage() {
   const [newLotPrinterStatus, setNewLotPrinterStatus] = useState<'at_printer' | 'sent_to_contractor'>('at_printer');
   const [newLotFabricId, setNewLotFabricId] = useState('');
   const [newLotFabricMtr, setNewLotFabricMtr] = useState('');
+  const [newLotFabric2Id, setNewLotFabric2Id] = useState('');
+  const [newLotFabric2Mtr, setNewLotFabric2Mtr] = useState('');
+  const [newLotMaster, setNewLotMaster] = useState('MAIN');
+  const [newLotCuttingRate, setNewLotCuttingRate] = useState('0');
+  const [newLotRetailPrice, setNewLotRetailPrice] = useState('');
+  const [barcodeModalLot, setBarcodeModalLot] = useState<LotRow | null>(null);
+  const [lotRegMonth, setLotRegMonth] = useState('');
+  const [lotRegDate, setLotRegDate] = useState('');
+  const [salesLedger, setSalesLedger] = useState<any[]>([]);
   const [isSavingLot, setIsSavingLot] = useState(false);
 
   // Payment Modal
@@ -802,6 +820,7 @@ export default function ProductionPage() {
         setFabricGrs(fabRes.fabricGrs || []);
       }
       if (salesRes?.success && salesRes.data?.accounting_ledger) {
+        setSalesLedger(salesRes.data.accounting_ledger || []);
         const cashCollected = (salesRes.data.accounting_ledger || [])
           .filter((t: any) => Number(t.credit) > 0 && t.payment_mode === 'Cash')
           .reduce((s: number, t: any) => s + (Number(t.credit) || 0), 0);
@@ -1681,19 +1700,41 @@ export default function ProductionPage() {
     }
     const selectedFabric = fabrics.find((f) => f.id === newLotFabricId);
     const consumedMtr = Number(newLotFabricMtr) || 0;
+    const selectedFabric2 = fabrics.find((f) => f.id === newLotFabric2Id);
+    const consumedMtr2 = Number(newLotFabric2Mtr) || 0;
 
     if (!selectedFabric) {
       showToast('Lack of fabric! Please purchase/select a fabric in stock before issuing a lot.');
       return;
     }
     if (consumedMtr <= 0) {
-      showToast('Enter fabric meters (mtr) consumed for cutting this lot.');
+      showToast('Enter fabric meters/kg consumed for cutting this lot.');
       return;
     }
     if (consumedMtr > selectedFabric.remaining_mtr) {
-      showToast(`Lack of fabric stock! Only ${selectedFabric.remaining_mtr} mtr of "${selectedFabric.fabric_name}" left.`);
+      showToast(`Lack of fabric stock! Only ${selectedFabric.remaining_mtr} ${selectedFabric.unit || 'mtr'} of "${selectedFabric.fabric_name}" left.`);
       return;
     }
+    if (selectedFabric2 && consumedMtr2 > 0) {
+      if (selectedFabric2.id === selectedFabric.id && consumedMtr + consumedMtr2 > selectedFabric.remaining_mtr) {
+        showToast(`Combined qty (${consumedMtr + consumedMtr2}) exceeds ${selectedFabric.remaining_mtr} left in "${selectedFabric.fabric_name}".`);
+        return;
+      }
+      if (consumedMtr2 > selectedFabric2.remaining_mtr) {
+        showToast(`Lack of Fabric 2 stock! Only ${selectedFabric2.remaining_mtr} ${selectedFabric2.unit || 'mtr'} of "${selectedFabric2.fabric_name}" left.`);
+        return;
+      }
+    }
+
+    const totalFabCost =
+      consumedMtr * (Number(selectedFabric.rate_per_mtr) || 0) +
+      (selectedFabric2 && consumedMtr2 > 0 ? consumedMtr2 * (Number(selectedFabric2.rate_per_mtr) || 0) : 0);
+    const fabricCostPerPc = given > 0 ? Number((totalFabCost / given).toFixed(2)) : 0;
+    const cuttingRate = Math.max(0, Number(newLotCuttingRate) || 0);
+    const costPricePerPc = Number((fabricCostPerPc + cuttingRate + rate).toFixed(2));
+    const retailPrice = Math.max(0, Number(newLotRetailPrice) || 0);
+    const cleanCode = (newLotCode.trim() || 'STYLE-01').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase() || 'LOT';
+    const autoBarcode = `LS-${lotNum}-${cleanCode}`;
 
     setIsSavingLot(true);
     try {
@@ -1701,7 +1742,12 @@ export default function ProductionPage() {
         lot_no: lotNum,
         date: newLotDate || new Date().toISOString().slice(0, 10),
         code: newLotCode.trim() || 'STYLE-01',
-        master: 'MAIN',
+        master: newLotMaster.trim() || 'MAIN',
+        cutting_rate: cuttingRate,
+        fabric_cost_per_pc: fabricCostPerPc,
+        cost_price_per_pc: costPricePerPc,
+        retail_price: retailPrice,
+        barcode: autoBarcode,
         factory: newLotFactory,
         size: newLotSize.trim() || 'M / L / XL',
         weight: Number((given * 0.25).toFixed(1)),
@@ -1727,6 +1773,13 @@ export default function ProductionPage() {
               fabric_id: selectedFabric.id,
               fabric_name: selectedFabric.fabric_name,
               fabric_consumed_mtr: consumedMtr,
+            }
+          : {}),
+        ...(selectedFabric2 && consumedMtr2 > 0
+          ? {
+              fabric_2_id: selectedFabric2.id,
+              fabric_2_name: selectedFabric2.fabric_name,
+              fabric_2_consumed_mtr: consumedMtr2,
             }
           : {}),
       };
@@ -1857,6 +1910,7 @@ export default function ProductionPage() {
   const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
     overview: { title: 'Job-Work Overview', subtitle: `${contractors.length} contractors · ${totalPendingPcs.toLocaleString('en-IN')} pcs currently pending` },
     list: { title: 'Job-Work Lots (Given vs Received)', subtitle: `${filteredLots.length} of ${lots.length} lots · Track receiving & pending balances` },
+    lot_register: { title: 'Daily Lot Cut Register', subtitle: 'Date-wise, serial-wise & month-wise register of all cut lots with cost, MRP & barcode' },
     kanban: { title: 'Job-Work Stage Board', subtitle: 'Issued → Partial Received → Full Received → Packed' },
     scanner: { title: 'AI Challan & Register Scanner', subtitle: 'Scan job-work register with Gemini Vision' },
     wages: { title: 'Contractors & Payments', subtitle: `${contractors.length} contractors · ₹${totalWagesPending.toLocaleString('en-IN')} payment due` },
@@ -2781,6 +2835,14 @@ export default function ProductionPage() {
                                     ) : (
                                       <span className="text-[10px] text-emerald-600 font-bold">Done</span>
                                     )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setBarcodeModalLot(lot)}
+                                      title="View / Print Lot Barcode"
+                                      className="p-1 rounded-lg text-slate-700 hover:bg-slate-100"
+                                    >
+                                      <Hash className="w-3.5 h-3.5" />
+                                    </button>
                                     {canEdit && (
                                       <button
                                         onClick={() => openEditLot(lot)}
@@ -2823,6 +2885,130 @@ export default function ProductionPage() {
               ))}
             </div>
           )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW: DAILY LOT CUT REGISTER (DATE / SERIAL / MONTH-WISE)
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'lot_register' && (() => {
+            const regRows = lots
+              .filter((l) => (!lotRegMonth || (l.date || '').startsWith(lotRegMonth)) && (!lotRegDate || l.date === lotRegDate))
+              .sort((a, b) => {
+                const dc = (a.date || '').localeCompare(b.date || '');
+                return dc !== 0 ? dc : Number(a.lot_no) - Number(b.lot_no);
+              });
+            return (
+              <div className="px-6 pb-8 pt-4 space-y-4">
+                <div className="rounded-2xl border p-4 bg-white flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="flex flex-wrap items-center gap-3 text-xs">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-slate-700">Month:</span>
+                      <input
+                        type="month"
+                        value={lotRegMonth}
+                        onChange={(e) => { setLotRegMonth(e.target.value); setLotRegDate(''); }}
+                        className="px-2.5 py-1.5 rounded-xl border font-semibold"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-slate-700">Date:</span>
+                      <input
+                        type="date"
+                        value={lotRegDate}
+                        onChange={(e) => setLotRegDate(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border font-semibold"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
+                    {(lotRegMonth || lotRegDate) && (
+                      <button
+                        onClick={() => { setLotRegMonth(''); setLotRegDate(''); }}
+                        className="text-indigo-600 font-bold hover:underline"
+                      >
+                        Reset Filters
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="font-bold text-slate-700">
+                      Lots: <b>{regRows.length}</b> · Total Pcs: <b className="text-indigo-700">{regRows.reduce((s, l) => s + getGiven(l), 0).toLocaleString('en-IN')}</b>
+                    </span>
+                    <button
+                      onClick={() =>
+                        downloadCsv(
+                          `lot-register-${lotRegMonth || lotRegDate || 'all'}.csv`,
+                          ['Date', 'Lot #', 'Design', 'Cutting Master', 'Contractor', 'Fabric 1', 'Fabric 2', 'Given Pcs', 'Cost/Pc', 'Retail Price', 'Barcode'],
+                          regRows.map((l) => [
+                            l.date,
+                            l.lot_no,
+                            l.code,
+                            l.master || 'MAIN',
+                            l.worker_name,
+                            l.fabric_name ? `${l.fabric_name} (${l.fabric_consumed_mtr || 0})` : '',
+                            l.fabric_2_name ? `${l.fabric_2_name} (${l.fabric_2_consumed_mtr || 0})` : '',
+                            getGiven(l),
+                            l.cost_price_per_pc || 0,
+                            l.retail_price || 0,
+                            l.barcode || `LS-${l.lot_no}`,
+                          ])
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export CSV
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Date', 'Lot #', 'Design', 'Cutting Master', 'Contractor', 'Fabric(s)', 'Given Pcs', 'Cost / Pc', 'Retail (MRP)', 'Barcode'].map((h) => (
+                            <th key={h} className="px-3 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {regRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={10} className="px-4 py-8 text-center text-slate-400">No lots cut for this period</td>
+                          </tr>
+                        ) : (
+                          regRows.map((l) => (
+                            <tr key={l.lot_no} className="hover:bg-slate-50">
+                              <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{l.date}</td>
+                              <td className="px-3 py-2.5 font-mono font-bold text-slate-900">#{l.lot_no}</td>
+                              <td className="px-3 py-2.5 font-mono font-bold text-indigo-600">{l.code}</td>
+                              <td className="px-3 py-2.5 font-semibold text-slate-700">{l.master || 'MAIN'}</td>
+                              <td className="px-3 py-2.5 font-bold text-slate-800">{l.worker_name}</td>
+                              <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                                {l.fabric_name ? `${l.fabric_name} (${l.fabric_consumed_mtr || 0})` : '—'}
+                                {l.fabric_2_name ? ` + ${l.fabric_2_name} (${l.fabric_2_consumed_mtr || 0})` : ''}
+                              </td>
+                              <td className="px-3 py-2.5 font-black text-slate-900">{getGiven(l)}</td>
+                              <td className="px-3 py-2.5 font-bold text-amber-700">{l.cost_price_per_pc ? `₹${l.cost_price_per_pc}` : '—'}</td>
+                              <td className="px-3 py-2.5 font-bold text-emerald-700">{l.retail_price ? `₹${l.retail_price}` : '—'}</td>
+                              <td className="px-3 py-2.5">
+                                <button
+                                  onClick={() => setBarcodeModalLot(l)}
+                                  className="px-2 py-1 rounded-lg font-mono text-[10px] font-bold bg-slate-100 hover:bg-indigo-50 text-slate-800 hover:text-indigo-700"
+                                >
+                                  {l.barcode || `LS-${l.lot_no}`}
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ══════════════════════════════════════════════════════════════════
               VIEW: KANBAN STAGE BOARD
@@ -3018,7 +3204,7 @@ export default function ProductionPage() {
 
               {!isContractor && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {['ALL', 'Stitching', 'Printer', 'Embroidery', 'Smocking', 'Button', 'Washing', 'Press'].map((dep) => {
+                  {['ALL', 'Cutting Master', 'Stitching', 'Printer', 'Embroidery', 'Smocking', 'Button', 'Washing', 'Press'].map((dep) => {
                     const active = contractorRoleFilter === dep;
                     return (
                       <button
@@ -3211,6 +3397,62 @@ export default function ProductionPage() {
                   ))}
                 </div>
               </div>
+
+              {/* Received vs Paid Summary in Day Book */}
+              {(() => {
+                const custRecd = salesLedger.filter((t: any) => Number(t.credit) > 0 && (!dayBookDate || t.date === dayBookDate));
+                const totalIn = custRecd.reduce((s: number, t: any) => s + (Number(t.credit) || 0), 0);
+                const contOut = payments.filter((p) => !dayBookDate || p.date === dayBookDate).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                const fabOut = fabricPayments.filter((p) => !dayBookDate || p.date === dayBookDate).reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                return (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="rounded-2xl border p-4 bg-white" style={{ borderColor: '#e5e7eb' }}>
+                        <div className="text-xs text-slate-500">Customer Payment Received (In)</div>
+                        <div className="text-xl font-black text-emerald-600 mt-1">₹{totalIn.toLocaleString('en-IN')}</div>
+                      </div>
+                      <div className="rounded-2xl border p-4 bg-white" style={{ borderColor: '#e5e7eb' }}>
+                        <div className="text-xs text-slate-500">Paid Out (Contractors + Fabric)</div>
+                        <div className="text-xl font-black text-rose-600 mt-1">₹{(contOut + fabOut).toLocaleString('en-IN')}</div>
+                      </div>
+                      <div className="rounded-2xl border p-4 bg-white" style={{ borderColor: '#e5e7eb' }}>
+                        <div className="text-xs text-slate-500">Net Cash Flow</div>
+                        <div className="text-xl font-black text-indigo-700 mt-1">₹{(totalIn - contOut - fabOut).toLocaleString('en-IN')}</div>
+                      </div>
+                    </div>
+                    {(dayBookType === 'ALL' || dayBookType === 'PAYMENTS') && custRecd.length > 0 && (
+                      <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                        <div className="px-5 py-3 border-b flex items-center justify-between bg-emerald-50/60" style={{ borderColor: '#a7f3d0' }}>
+                          <span className="text-sm font-bold text-emerald-950">Payment Received Register ({custRecd.length})</span>
+                          <span className="text-xs font-black text-emerald-700">Total In: ₹{totalIn.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-xs">
+                            <thead>
+                              <tr style={{ background: '#f9fafb' }}>
+                                {['Date', 'Party', 'Mode', 'Description', 'Amount Received'].map((h) => (
+                                  <th key={h} className="px-4 py-2.5 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {custRecd.map((t: any) => (
+                                <tr key={t.id} className="hover:bg-slate-50">
+                                  <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{t.date}</td>
+                                  <td className="px-4 py-2.5 font-bold text-slate-900">{t.party_name}</td>
+                                  <td className="px-4 py-2.5"><span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">{t.payment_mode}</span></td>
+                                  <td className="px-4 py-2.5 text-slate-600">{t.description}</td>
+                                  <td className="px-4 py-2.5 font-black text-emerald-600">₹{Number(t.credit).toLocaleString('en-IN')}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Payment History with Print Parchi */}
               {(dayBookType === 'ALL' || dayBookType === 'PAYMENTS') && (
@@ -5515,7 +5757,7 @@ export default function ProductionPage() {
                     reqMtr > chosenFab.remaining_mtr;
 
                   return (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {fabrics.length === 0 ? (
                         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs text-rose-700">
                           <span className="font-bold">Lack of Fabric: No fabric in stock to cut!</span>
@@ -5528,51 +5770,144 @@ export default function ProductionPage() {
                           </button>
                         </div>
                       ) : (
-                        <div className="grid grid-cols-3 gap-3 p-3 rounded-xl border" style={{ background: isLackOfStock && reqMtr > 0 ? '#fef2f2' : '#f0fdf4', borderColor: isLackOfStock && reqMtr > 0 ? '#fecaca' : '#a7f3d0' }}>
-                          <div className="col-span-2">
-                            <label className="text-[11px] font-bold text-slate-800 mb-1 block">Fabric to Cut</label>
-                            <select
-                              value={newLotFabricId}
-                              onChange={(e) => setNewLotFabricId(e.target.value)}
-                              className="w-full px-3 py-2 text-xs rounded-xl border bg-white font-semibold"
-                              style={{ borderColor: '#cbd5e1' }}
-                            >
-                              <option value="">-- Select Fabric Roll --</option>
-                              {fabrics.map((f) => (
-                                <option key={f.id} value={f.id}>
-                                  {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} {f.unit || 'mtr'} in stock)
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-[11px] font-bold text-slate-800 mb-1 block">Qty ({chosenFab?.unit || 'mtr'})</label>
-                            <input
-                              type="number"
-                              min={1}
-                              required
-                              value={newLotFabricMtr}
-                              onChange={(e) => setNewLotFabricMtr(e.target.value)}
-                              placeholder="e.g. 1000"
-                              className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white"
-                              style={{ borderColor: '#cbd5e1' }}
-                            />
-                          </div>
-                          {chosenFab && chosenFab.remaining_mtr <= 0 && (
-                            <div className="col-span-3 text-[11px] font-bold text-rose-600">
-                              Lack of fabric stock: &ldquo;{chosenFab.fabric_name}&rdquo; has 0 {chosenFab.unit || 'mtr'} left!
+                        <>
+                          <div className="grid grid-cols-3 gap-3 p-3 rounded-xl border" style={{ background: isLackOfStock && reqMtr > 0 ? '#fef2f2' : '#f0fdf4', borderColor: isLackOfStock && reqMtr > 0 ? '#fecaca' : '#a7f3d0' }}>
+                            <div className="col-span-2">
+                              <label className="text-[11px] font-bold text-slate-800 mb-1 block">Fabric 1 (Primary)</label>
+                              <select
+                                value={newLotFabricId}
+                                onChange={(e) => setNewLotFabricId(e.target.value)}
+                                className="w-full px-3 py-2 text-xs rounded-xl border bg-white font-semibold"
+                                style={{ borderColor: '#cbd5e1' }}
+                              >
+                                <option value="">-- Select Fabric Roll --</option>
+                                {fabrics.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} {f.unit || 'mtr'} · ₹{f.rate_per_mtr}/{f.unit || 'mtr'})
+                                  </option>
+                                ))}
+                              </select>
                             </div>
-                          )}
-                          {chosenFab && chosenFab.remaining_mtr > 0 && reqMtr > chosenFab.remaining_mtr && (
-                            <div className="col-span-3 text-[11px] font-bold text-rose-600">
-                              Lack of fabric stock: Only {chosenFab.remaining_mtr.toLocaleString('en-IN')} {chosenFab.unit || 'mtr'} left, cannot cut {reqMtr.toLocaleString('en-IN')} {chosenFab.unit || 'mtr'}!
+                            <div>
+                              <label className="text-[11px] font-bold text-slate-800 mb-1 block">Qty 1 ({chosenFab?.unit || 'mtr'})</label>
+                              <input
+                                type="number"
+                                min={1}
+                                required
+                                value={newLotFabricMtr}
+                                onChange={(e) => setNewLotFabricMtr(e.target.value)}
+                                placeholder="e.g. 150"
+                                className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white"
+                                style={{ borderColor: '#cbd5e1' }}
+                              />
                             </div>
-                          )}
-                        </div>
+                            {chosenFab && chosenFab.remaining_mtr <= 0 && (
+                              <div className="col-span-3 text-[11px] font-bold text-rose-600">
+                                Lack of fabric stock: &ldquo;{chosenFab.fabric_name}&rdquo; has 0 {chosenFab.unit || 'mtr'} left!
+                              </div>
+                            )}
+                            {chosenFab && chosenFab.remaining_mtr > 0 && reqMtr > chosenFab.remaining_mtr && (
+                              <div className="col-span-3 text-[11px] font-bold text-rose-600">
+                                Lack of fabric stock: Only {chosenFab.remaining_mtr.toLocaleString('en-IN')} {chosenFab.unit || 'mtr'} left, cannot cut {reqMtr.toLocaleString('en-IN')} {chosenFab.unit || 'mtr'}!
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Optional Fabric 2 */}
+                          {(() => {
+                            const chosenFab2 = fabrics.find((f) => f.id === newLotFabric2Id);
+                            const reqMtr2 = Number(newLotFabric2Mtr) || 0;
+                            return (
+                              <div className="grid grid-cols-3 gap-3 p-3 rounded-xl border bg-sky-50/60" style={{ borderColor: '#bae6fd' }}>
+                                <div className="col-span-2">
+                                  <label className="text-[11px] font-bold text-slate-800 mb-1 block">Fabric 2 (Optional — Second Fabric)</label>
+                                  <select
+                                    value={newLotFabric2Id}
+                                    onChange={(e) => setNewLotFabric2Id(e.target.value)}
+                                    className="w-full px-3 py-2 text-xs rounded-xl border bg-white font-semibold"
+                                    style={{ borderColor: '#cbd5e1' }}
+                                  >
+                                    <option value="">-- None (Only 1 Fabric) --</option>
+                                    {fabrics.map((f) => (
+                                      <option key={f.id} value={f.id}>
+                                        {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} {f.unit || 'mtr'} · ₹{f.rate_per_mtr}/{f.unit || 'mtr'})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-[11px] font-bold text-slate-800 mb-1 block">Qty 2 ({chosenFab2?.unit || 'mtr'})</label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    disabled={!newLotFabric2Id}
+                                    value={newLotFabric2Mtr}
+                                    onChange={(e) => setNewLotFabric2Mtr(e.target.value)}
+                                    placeholder="e.g. 50"
+                                    className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white disabled:opacity-50"
+                                    style={{ borderColor: '#cbd5e1' }}
+                                  />
+                                </div>
+                                {chosenFab2 && reqMtr2 > chosenFab2.remaining_mtr && (
+                                  <div className="col-span-3 text-[11px] font-bold text-rose-600">
+                                    Fabric 2 exceeds stock ({chosenFab2.remaining_mtr} {chosenFab2.unit || 'mtr'} left)!
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </>
                       )}
                     </div>
                   );
                 })()}
+
+                {/* Cutting Master, Cutting Rate & Retail Price */}
+                <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl border bg-amber-50/50" style={{ borderColor: '#fde68a' }}>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 mb-1 block">Cutting Master</label>
+                    <input
+                      list="cutting-master-list"
+                      value={newLotMaster}
+                      onChange={(e) => setNewLotMaster(e.target.value)}
+                      placeholder="MAIN / Master"
+                      className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
+                      style={{ borderColor: '#cbd5e1' }}
+                    />
+                    <datalist id="cutting-master-list">
+                      {contractors
+                        .filter((c) => (c.role || '').toLowerCase().includes('cutting'))
+                        .map((c) => (
+                          <option key={c.id} value={c.name} />
+                        ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 mb-1 block">Master Rate (₹/pc)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.5"
+                      value={newLotCuttingRate}
+                      onChange={(e) => setNewLotCuttingRate(e.target.value)}
+                      placeholder="0"
+                      className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
+                      style={{ borderColor: '#cbd5e1' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 mb-1 block">Retail Price / MRP (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={newLotRetailPrice}
+                      onChange={(e) => setNewLotRetailPrice(e.target.value)}
+                      placeholder="e.g. 499"
+                      className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
+                      style={{ borderColor: '#cbd5e1' }}
+                    />
+                  </div>
+                </div>
 
                 {/* Via Printer (Optional, e.g. Munna) */}
                 <div className="p-3 rounded-xl border bg-purple-50/50 space-y-2" style={{ borderColor: '#e9d5ff' }}>
@@ -5614,15 +5949,33 @@ export default function ProductionPage() {
                   </div>
                 </div>
 
-                {/* Live Summary */}
-                <div className="p-3 rounded-xl bg-indigo-50 flex items-center justify-between text-xs">
-                  <span>
-                    Issuing: <b className="text-amber-700">{Number(newLotGiven) || 0} pcs</b>
-                  </span>
-                  <span>
-                    Total Contract Value: <b className="text-indigo-700">₹{((Number(newLotGiven) || 0) * (Number(newLotRate) || 0)).toLocaleString('en-IN')}</b>
-                  </span>
-                </div>
+                {/* Live Per-Pc Cost Price & Auto Barcode Summary */}
+                {(() => {
+                  const pcs = Math.max(1, Number(newLotGiven) || 0);
+                  const fab1 = fabrics.find((f) => f.id === newLotFabricId);
+                  const fab2 = fabrics.find((f) => f.id === newLotFabric2Id);
+                  const fabCostTotal =
+                    (Number(newLotFabricMtr) || 0) * (Number(fab1?.rate_per_mtr) || 0) +
+                    (Number(newLotFabric2Mtr) || 0) * (Number(fab2?.rate_per_mtr) || 0);
+                  const fabPerPc = Number(newLotGiven) > 0 ? fabCostTotal / pcs : 0;
+                  const cutPerPc = Number(newLotCuttingRate) || 0;
+                  const stitchPerPc = Number(newLotRate) || 0;
+                  const totalCostPerPc = fabPerPc + cutPerPc + stitchPerPc;
+                  const cleanCode = (newLotCode.trim() || 'LOT').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase() || 'LOT';
+                  return (
+                    <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>Fabric / Pc: <b className="text-emerald-700">₹{fabPerPc.toFixed(2)}</b></span>
+                        <span>Master / Pc: <b className="text-amber-700">₹{cutPerPc.toFixed(2)}</b></span>
+                        <span>Contractor / Pc: <b className="text-indigo-700">₹{stitchPerPc.toFixed(2)}</b></span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-indigo-200">
+                        <span>Total Cost Price / Pc: <b className="text-slate-900">₹{totalCostPerPc.toFixed(2)}</b></span>
+                        <span>Auto Barcode: <b className="font-mono text-indigo-800">LS-{newLotNo || '101'}-{cleanCode}</b></span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="flex gap-3 pt-1">
                   <button type="button" onClick={() => setShowAddLotModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
@@ -5633,6 +5986,66 @@ export default function ProductionPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Printable Barcode Hangtag Modal */}
+        {barcodeModalLot && (
+          <div className="fixed inset-0 z-[240] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-3.5 border-b flex items-center justify-between print:hidden" style={{ background: '#0a0e1a' }}>
+                <div className="text-sm font-bold text-white">Lot Barcode Tag — #{barcodeModalLot.lot_no}</div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => window.print()}
+                    className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                  >
+                    <Printer className="w-3.5 h-3.5 inline mr-1" /> Print
+                  </button>
+                  <button onClick={() => setBarcodeModalLot(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+                </div>
+              </div>
+              <div className="p-6 text-center space-y-3">
+                <div className="text-xs font-bold uppercase tracking-widest text-slate-400">LineStitch ERP · Garment Tag</div>
+                <div className="text-lg font-black text-slate-900">{barcodeModalLot.code}</div>
+                <div className="text-xs text-slate-600">
+                  Lot #{barcodeModalLot.lot_no} · Size: <b>{barcodeModalLot.size || 'MIX'}</b> · {getGiven(barcodeModalLot)} pcs
+                </div>
+                <div className="py-3 px-4 rounded-xl border bg-slate-50 inline-block">
+                  <svg width="220" height="56" viewBox="0 0 220 56" className="mx-auto">
+                    {Array.from((barcodeModalLot.barcode || `LS-${barcodeModalLot.lot_no}`).padEnd(14, '0')).map((ch, idx) => {
+                      const code = ch.charCodeAt(0);
+                      const w1 = (code % 3) + 1.5;
+                      const w2 = ((code >> 2) % 2) + 1;
+                      const x = 10 + idx * 14;
+                      return (
+                        <g key={idx}>
+                          <rect x={x} y={4} width={w1} height={46} fill="#0f172a" />
+                          <rect x={x + w1 + 2} y={4} width={w2} height={46} fill="#0f172a" />
+                        </g>
+                      );
+                    })}
+                  </svg>
+                  <div className="font-mono text-xs font-black tracking-widest text-slate-900 mt-1">
+                    {barcodeModalLot.barcode || `LS-${barcodeModalLot.lot_no}`}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
+                  <div className="p-2 rounded-xl bg-amber-50">
+                    <div className="text-[10px] text-amber-700 font-semibold">Cost Price / Pc</div>
+                    <div className="font-black text-amber-900">
+                      {barcodeModalLot.cost_price_per_pc ? `₹${barcodeModalLot.cost_price_per_pc}` : '—'}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-emerald-50">
+                    <div className="text-[10px] text-emerald-700 font-semibold">Retail Price (MRP)</div>
+                    <div className="font-black text-emerald-900">
+                      {barcodeModalLot.retail_price ? `₹${barcodeModalLot.retail_price}` : '—'}
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -5920,6 +6333,7 @@ export default function ProductionPage() {
                     style={{ borderColor: '#e5e7eb' }}
                   >
                     <option value="Stitching">Stitching Contractor</option>
+                    <option value="Cutting Master">Cutting Master</option>
                     <option value="Printer">Printer (e.g. Munna)</option>
                     <option value="Embroidery">Embroidery</option>
                     <option value="Smocking">Smocking</option>

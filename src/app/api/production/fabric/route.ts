@@ -42,12 +42,16 @@ export async function GET() {
 
     const enriched = fabrics.map((f: any) => {
       const linkedLots = lots.filter(
-        (l: any) => l.fabric_id === f.id && Number(l.fabric_consumed_mtr) > 0
+        (l: any) =>
+          (l.fabric_id === f.id && Number(l.fabric_consumed_mtr) > 0) ||
+          (l.fabric_2_id === f.id && Number(l.fabric_2_consumed_mtr) > 0)
       );
-      const consumedMtr = linkedLots.reduce(
-        (sum: number, l: any) => sum + (Number(l.fabric_consumed_mtr) || 0),
-        0
-      );
+      const consumedMtr = linkedLots.reduce((sum: number, l: any) => {
+        let used = 0;
+        if (l.fabric_id === f.id) used += Number(l.fabric_consumed_mtr) || 0;
+        if (l.fabric_2_id === f.id) used += Number(l.fabric_2_consumed_mtr) || 0;
+        return sum + used;
+      }, 0);
       const batchGrs = fabricGrs.filter((g: any) => g.fabric_id === f.id);
       const grQty = batchGrs.reduce((sum: number, g: any) => sum + (Number(g.gr_qty) || 0), 0);
       const grAmount = batchGrs.reduce((sum: number, g: any) => sum + (Number(g.gr_amount) || 0), 0);

@@ -51,6 +51,9 @@ export async function POST(req: Request) {
         ...body,
         given_qty: Number(body.given_qty ?? body.pieces) || 0,
         received_qty: Number(body.received_qty ?? 0) || 0,
+        barcode:
+          body.barcode ||
+          `LS-${body.lot_no}-${String(body.code || 'LOT').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase() || 'LOT'}`,
       };
 
       if (existing.some((l: any) => Number(l.lot_no) === Number(single.lot_no))) {
@@ -63,29 +66,43 @@ export async function POST(req: Request) {
         );
       }
 
-      // Validate fabric stock if fabric_id & fabric_consumed_mtr are provided
-      if (single.fabric_id && Number(single.fabric_consumed_mtr) > 0) {
+      // Validate fabric stock for Fabric 1 and optional Fabric 2
+      const fabChecks = [
+        { id: single.fabric_id, mtr: Number(single.fabric_consumed_mtr) || 0 },
+        { id: single.fabric_2_id, mtr: Number(single.fabric_2_consumed_mtr) || 0 },
+      ].filter((x) => x.id && x.mtr > 0);
+
+      if (fabChecks.length > 0) {
         const fabrics = await readStore<any[]>('jobwork:fabric', 'fabric.json', []);
-        const fab = fabrics.find((f: any) => f.id === single.fabric_id);
-        if (!fab) {
-          return NextResponse.json(
-            { success: false, error: 'Selected fabric not found in stock.' },
-            { status: 400 }
-          );
-        }
-        const alreadyConsumed = existing
-          .filter((l: any) => l.fabric_id === fab.id)
-          .reduce((s: number, l: any) => s + (Number(l.fabric_consumed_mtr) || 0), 0);
-        const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - alreadyConsumed);
-        const unit = fab.unit || 'mtr';
-        if (Number(single.fabric_consumed_mtr) > remaining) {
-          return NextResponse.json(
-            {
-              success: false,
-              error: `Lack of fabric stock! Only ${remaining} ${unit} of "${fab.fabric_name}" left in stock.`,
-            },
-            { status: 400 }
-          );
+        const fabricGrs = await readStore<any[]>('jobwork:fabric_grs', 'fabric_grs.json', []);
+        for (const chk of fabChecks) {
+          const fab = fabrics.find((f: any) => f.id === chk.id);
+          if (!fab) {
+            return NextResponse.json(
+              { success: false, error: 'Selected fabric not found in stock.' },
+              { status: 400 }
+            );
+          }
+          const alreadyConsumed = existing.reduce((s: number, l: any) => {
+            let used = 0;
+            if (l.fabric_id === fab.id) used += Number(l.fabric_consumed_mtr) || 0;
+            if (l.fabric_2_id === fab.id) used += Number(l.fabric_2_consumed_mtr) || 0;
+            return s + used;
+          }, 0);
+          const grQty = fabricGrs
+            .filter((g: any) => g.fabric_id === fab.id)
+            .reduce((s: number, g: any) => s + (Number(g.gr_qty) || 0), 0);
+          const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - grQty - alreadyConsumed);
+          const unit = fab.unit || 'mtr';
+          if (chk.mtr > remaining) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `Lack of fabric stock! Only ${remaining} ${unit} of "${fab.fabric_name}" left in stock.`,
+              },
+              { status: 400 }
+            );
+          }
         }
       }
 

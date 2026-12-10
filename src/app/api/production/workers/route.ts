@@ -30,9 +30,11 @@ export async function GET() {
     }
 
     const workerStats = workers.map((w: any) => {
-      const workerLots = lots.filter(
-        (l: any) =>
-          l.worker_id === w.id || l.worker_name?.toUpperCase() === w.name?.toUpperCase()
+      const isCuttingMaster = String(w.role || '').toLowerCase().includes('cutting');
+      const workerLots = lots.filter((l: any) =>
+        isCuttingMaster
+          ? l.master?.toUpperCase() === w.name?.toUpperCase()
+          : l.worker_id === w.id || l.worker_name?.toUpperCase() === w.name?.toUpperCase()
       );
 
       const totalGiven = workerLots.reduce(
@@ -52,10 +54,16 @@ export async function GET() {
         0
       );
       const totalPendingPcs = Math.max(0, totalGiven - (totalReceived + totalRejection + totalShortage));
-      const grossEarned = workerLots.reduce(
-        (acc: number, l: any) => acc + (Number(l.wage_earned) || 0),
-        0
-      );
+      const grossEarned = isCuttingMaster
+        ? workerLots.reduce(
+            (acc: number, l: any) =>
+              acc + (Number(l.given_qty ?? l.pieces) || 0) * (Number(l.cutting_rate) || 0),
+            0
+          )
+        : workerLots.reduce(
+            (acc: number, l: any) => acc + (Number(l.wage_earned) || 0),
+            0
+          );
 
       const workerPayments = payments.filter(
         (p: any) => p.worker_id === w.id || p.worker_name === w.name
