@@ -47,6 +47,7 @@ interface LotRow {
   fabric_2_name?: string;
   fabric_2_consumed_mtr?: number;
   cutting_rate?: number;
+  process_rate?: number;
   fabric_cost_per_pc?: number;
   cost_price_per_pc?: number;
   retail_price?: number;
@@ -576,8 +577,12 @@ export default function ProductionPage() {
   const [newLotFabric2Id, setNewLotFabric2Id] = useState('');
   const [newLotFabric2Mtr, setNewLotFabric2Mtr] = useState('');
   const [newLotMaster, setNewLotMaster] = useState('MAIN');
+  const [useCustomMaster, setUseCustomMaster] = useState(false);
   const [newLotCuttingRate, setNewLotCuttingRate] = useState('0');
+  const [newLotProcessRate, setNewLotProcessRate] = useState('0');
   const [newLotRetailPrice, setNewLotRetailPrice] = useState('');
+  const [autoSendIssueWhatsApp, setAutoSendIssueWhatsApp] = useState(true);
+  const [undoItem, setUndoItem] = useState<{ label: string; restore: () => Promise<void> } | null>(null);
   const [barcodeModalLot, setBarcodeModalLot] = useState<LotRow | null>(null);
   const [lotRegMonth, setLotRegMonth] = useState('');
   const [lotRegDate, setLotRegDate] = useState('');
@@ -924,9 +929,22 @@ export default function ProductionPage() {
 
   const handleDeleteLot = (lotNo: number) => {
     if (!canDelete) return;
+    const target = lots.find((l) => Number(l.lot_no) === Number(lotNo));
     requireActionPassword(`Delete Lot #${lotNo}`, async () => {
       await fetch(`/api/production/lots?lot_no=${lotNo}`, { method: 'DELETE' });
       setSelectedLotNos((prev) => prev.filter((n) => n !== lotNo));
+      if (target) {
+        setUndoItem({
+          label: `Lot #${lotNo}`,
+          restore: async () => {
+            await fetch('/api/production/lots', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(target),
+            });
+          },
+        });
+      }
       showToast(`Deleted Lot #${lotNo}`);
       await fetchData();
     });
@@ -958,8 +976,21 @@ export default function ProductionPage() {
 
   const handleDeletePayment = (paymentId: string) => {
     if (!canDelete) return;
+    const target = payments.find((p) => p.id === paymentId);
     requireActionPassword(`Delete Payment ${paymentId}`, async () => {
       await fetch(`/api/production/workers?payment_id=${encodeURIComponent(paymentId)}`, { method: 'DELETE' });
+      if (target) {
+        setUndoItem({
+          label: `Payment ${paymentId}`,
+          restore: async () => {
+            await fetch('/api/production/workers', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(target),
+            });
+          },
+        });
+      }
       showToast(`Deleted payment ${paymentId}`);
       await fetchData();
     });
@@ -967,8 +998,29 @@ export default function ProductionPage() {
 
   const handleDeleteContractor = (contractorId: string, name: string) => {
     if (!canDelete) return;
+    const target = contractors.find((c) => c.id === contractorId);
     requireActionPassword(`Delete Contractor: ${name}`, async () => {
       await fetch(`/api/production/workers?contractor_id=${encodeURIComponent(contractorId)}`, { method: 'DELETE' });
+      if (target) {
+        setUndoItem({
+          label: `Contractor ${name}`,
+          restore: async () => {
+            await fetch('/api/production/workers', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'add_contractor',
+                name: target.name,
+                role: target.role,
+                tailor_count: target.tailor_count,
+                location: 'Ludhiana',
+                phone: target.phone,
+                pin: target.pin,
+              }),
+            });
+          },
+        });
+      }
       showToast(`Deleted contractor ${name}`);
       await fetchData();
     });
@@ -1123,8 +1175,30 @@ export default function ProductionPage() {
 
   const handleDeleteFabric = (id: string, name: string) => {
     if (!canDelete) return;
+    const target = fabrics.find((f) => f.id === id);
     requireActionPassword(`Delete Fabric: ${name}`, async () => {
       await fetch(`/api/production/fabric?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (target) {
+        setUndoItem({
+          label: `Fabric ${name}`,
+          restore: async () => {
+            await fetch('/api/production/fabric', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fabric_name: target.fabric_name,
+                supplier: target.supplier,
+                unit: target.unit,
+                purchased_mtr: target.purchased_mtr,
+                rate_per_mtr: target.rate_per_mtr,
+                date: target.date,
+                credit_days: target.credit_days,
+                notes: target.notes,
+              }),
+            });
+          },
+        });
+      }
       showToast(`Deleted fabric ${name}`);
       await fetchData();
     });
@@ -1731,7 +1805,8 @@ export default function ProductionPage() {
       (selectedFabric2 && consumedMtr2 > 0 ? consumedMtr2 * (Number(selectedFabric2.rate_per_mtr) || 0) : 0);
     const fabricCostPerPc = given > 0 ? Number((totalFabCost / given).toFixed(2)) : 0;
     const cuttingRate = Math.max(0, Number(newLotCuttingRate) || 0);
-    const costPricePerPc = Number((fabricCostPerPc + cuttingRate + rate).toFixed(2));
+    const processRate = Math.max(0, Number(newLotProcessRate) || 0);
+    const costPricePerPc = Number((fabricCostPerPc + cuttingRate + processRate + rate).toFixed(2));
     const retailPrice = Math.max(0, Number(newLotRetailPrice) || 0);
     const cleanCode = (newLotCode.trim() || 'STYLE-01').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase() || 'LOT';
     const autoBarcode = `LS-${lotNum}-${cleanCode}`;
@@ -1744,6 +1819,7 @@ export default function ProductionPage() {
         code: newLotCode.trim() || 'STYLE-01',
         master: newLotMaster.trim() || 'MAIN',
         cutting_rate: cuttingRate,
+        process_rate: processRate,
         fabric_cost_per_pc: fabricCostPerPc,
         cost_price_per_pc: costPricePerPc,
         retail_price: retailPrice,
@@ -1793,6 +1869,26 @@ export default function ProductionPage() {
       if (json.success) {
         setShowAddLotModal(false);
         showToast(`Lot #${lotNum} issued to ${payload.worker_name} (${given} pcs)!`);
+        if (autoSendIssueWhatsApp && !isCutOnly) {
+          const rawPhone = (contractor?.phone || '').replace(/\D/g, '');
+          const waPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+          const msg = [
+            `*LOT ISSUE SLIP — #${lotNum}*`,
+            `Date: ${payload.date}`,
+            `Contractor: ${payload.worker_name}`,
+            `Design: ${payload.code} (${payload.size})`,
+            `Given Pcs: ${given} pcs`,
+            `Rate: ₹${rate}/pc`,
+            payload.printer_name ? `Via Printer/Process: ${payload.printer_name}` : '',
+            payload.fabric_name ? `Fabric: ${payload.fabric_name} (${payload.fabric_consumed_mtr || 0})` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+          window.open(
+            waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+            '_blank'
+          );
+        }
         await fetchData();
       } else {
         showToast(`Error: ${json.error || 'Could not issue lot'}`);
@@ -1935,6 +2031,28 @@ export default function ProductionPage() {
             style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}>
             <CheckCircle2 className="w-4 h-4" />
             {toast}
+          </div>
+        )}
+
+        {/* Floating Undo Last Delete Banner */}
+        {undoItem && (
+          <div className="fixed bottom-6 right-6 z-[290] flex items-center gap-3 px-4 py-3 rounded-2xl shadow-2xl border bg-slate-900 text-white text-xs print:hidden" style={{ borderColor: '#334155' }}>
+            <span>Deleted <b>{undoItem.label}</b></span>
+            <button
+              onClick={async () => {
+                const fn = undoItem.restore;
+                setUndoItem(null);
+                await fn();
+                showToast(`Restored ${undoItem.label}!`);
+                await fetchData();
+              }}
+              className="px-3 py-1 rounded-xl font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition"
+            >
+              ↩ Undo Delete
+            </button>
+            <button onClick={() => setUndoItem(null)} className="text-slate-400 hover:text-white">
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -5865,22 +5983,52 @@ export default function ProductionPage() {
                 {/* Cutting Master, Cutting Rate & Retail Price */}
                 <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl border bg-amber-50/50" style={{ borderColor: '#fde68a' }}>
                   <div>
-                    <label className="text-[11px] font-semibold text-slate-700 mb-1 block">Cutting Master</label>
-                    <input
-                      list="cutting-master-list"
-                      value={newLotMaster}
-                      onChange={(e) => setNewLotMaster(e.target.value)}
-                      placeholder="MAIN / Master"
-                      className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
-                      style={{ borderColor: '#cbd5e1' }}
-                    />
-                    <datalist id="cutting-master-list">
-                      {contractors
-                        .filter((c) => (c.role || '').toLowerCase().includes('cutting'))
-                        .map((c) => (
-                          <option key={c.id} value={c.name} />
-                        ))}
-                    </datalist>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-semibold text-slate-700">Cutting Master</label>
+                      <button
+                        type="button"
+                        onClick={() => setUseCustomMaster((v) => !v)}
+                        className="text-[10px] font-bold text-indigo-600 hover:underline"
+                      >
+                        {useCustomMaster ? 'List' : '+ Custom'}
+                      </button>
+                    </div>
+                    {useCustomMaster ? (
+                      <input
+                        value={newLotMaster}
+                        onChange={(e) => setNewLotMaster(e.target.value)}
+                        placeholder="Master name"
+                        className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
+                        style={{ borderColor: '#cbd5e1' }}
+                      />
+                    ) : (
+                      <select
+                        value={newLotMaster}
+                        onChange={(e) => setNewLotMaster(e.target.value)}
+                        className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
+                        style={{ borderColor: '#cbd5e1' }}
+                      >
+                        <option value="MAIN">MAIN</option>
+                        {contractors.filter((c) => (c.role || '').toLowerCase().includes('cutting')).length > 0 && (
+                          <optgroup label="Cutting Masters">
+                            {contractors
+                              .filter((c) => (c.role || '').toLowerCase().includes('cutting'))
+                              .map((c) => (
+                                <option key={c.id} value={c.name}>{c.name}</option>
+                              ))}
+                          </optgroup>
+                        )}
+                        {contractors.filter((c) => !(c.role || '').toLowerCase().includes('cutting')).length > 0 && (
+                          <optgroup label="All Contractors / Staff">
+                            {contractors
+                              .filter((c) => !(c.role || '').toLowerCase().includes('cutting'))
+                              .map((c) => (
+                                <option key={c.id} value={c.name}>{c.name} ({c.role || 'Contractor'})</option>
+                              ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    )}
                   </div>
                   <div>
                     <label className="text-[11px] font-semibold text-slate-700 mb-1 block">Master Rate (₹/pc)</label>
@@ -5909,18 +6057,18 @@ export default function ProductionPage() {
                   </div>
                 </div>
 
-                {/* Via Printer (Optional, e.g. Munna) */}
+                {/* Via Printer / Embroidery (Optional, e.g. Munna) */}
                 <div className="p-3 rounded-xl border bg-purple-50/50 space-y-2" style={{ borderColor: '#e9d5ff' }}>
-                  <div className="text-xs font-bold text-purple-900">Via Printer / Process Vendor (Optional — e.g. Munna)</div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="text-xs font-bold text-purple-900">Via Printer / Embroidery (Optional — e.g. Munna)</div>
+                  <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Select Printer / Process</label>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Printer / Process</label>
                       <input
                         list="process-vendor-list"
                         value={newLotPrinterName}
                         onChange={(e) => setNewLotPrinterName(e.target.value)}
-                        placeholder="Select or type (e.g. Munna)"
-                        className="w-full px-3 py-2 text-xs rounded-xl border bg-white"
+                        placeholder="e.g. Munna"
+                        className="w-full px-2.5 py-2 text-xs rounded-xl border bg-white"
                         style={{ borderColor: '#cbd5e1' }}
                       />
                       <datalist id="process-vendor-list">
@@ -5934,16 +6082,29 @@ export default function ProductionPage() {
                       </datalist>
                     </div>
                     <div>
-                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Current Stage</label>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Print/Emb. (₹/pc)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        value={newLotProcessRate}
+                        onChange={(e) => setNewLotProcessRate(e.target.value)}
+                        placeholder="0"
+                        className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
+                        style={{ borderColor: '#cbd5e1' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 mb-1 block">Stage</label>
                       <select
                         value={newLotPrinterStatus}
                         onChange={(e) => setNewLotPrinterStatus(e.target.value as 'at_printer' | 'sent_to_contractor')}
                         disabled={!newLotPrinterName.trim()}
-                        className="w-full px-3 py-2 text-xs font-semibold rounded-xl border bg-white disabled:opacity-50"
+                        className="w-full px-2 py-2 text-xs font-semibold rounded-xl border bg-white disabled:opacity-50"
                         style={{ borderColor: '#cbd5e1' }}
                       >
-                        <option value="at_printer">At Printer (Printing First)</option>
-                        <option value="sent_to_contractor">Printed · With Contractor</option>
+                        <option value="at_printer">At Printer</option>
+                        <option value="sent_to_contractor">With Contractor</option>
                       </select>
                     </div>
                   </div>
@@ -5959,15 +6120,17 @@ export default function ProductionPage() {
                     (Number(newLotFabric2Mtr) || 0) * (Number(fab2?.rate_per_mtr) || 0);
                   const fabPerPc = Number(newLotGiven) > 0 ? fabCostTotal / pcs : 0;
                   const cutPerPc = Number(newLotCuttingRate) || 0;
+                  const procPerPc = Number(newLotProcessRate) || 0;
                   const stitchPerPc = Number(newLotRate) || 0;
-                  const totalCostPerPc = fabPerPc + cutPerPc + stitchPerPc;
+                  const totalCostPerPc = fabPerPc + cutPerPc + procPerPc + stitchPerPc;
                   const cleanCode = (newLotCode.trim() || 'LOT').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase() || 'LOT';
                   return (
                     <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span>Fabric / Pc: <b className="text-emerald-700">₹{fabPerPc.toFixed(2)}</b></span>
-                        <span>Master / Pc: <b className="text-amber-700">₹{cutPerPc.toFixed(2)}</b></span>
-                        <span>Contractor / Pc: <b className="text-indigo-700">₹{stitchPerPc.toFixed(2)}</b></span>
+                        <span>Fabric: <b className="text-emerald-700">₹{fabPerPc.toFixed(2)}</b></span>
+                        <span>Master: <b className="text-amber-700">₹{cutPerPc.toFixed(2)}</b></span>
+                        <span>Print/Emb: <b className="text-purple-700">₹{procPerPc.toFixed(2)}</b></span>
+                        <span>Contractor: <b className="text-indigo-700">₹{stitchPerPc.toFixed(2)}</b></span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-indigo-200">
                         <span>Total Cost Price / Pc: <b className="text-slate-900">₹{totalCostPerPc.toFixed(2)}</b></span>
@@ -5976,6 +6139,16 @@ export default function ProductionPage() {
                     </div>
                   );
                 })()}
+
+                <label className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs cursor-pointer">
+                  <span className="font-semibold text-emerald-900">Auto-send Lot Issue Slip on WhatsApp</span>
+                  <input
+                    type="checkbox"
+                    checked={autoSendIssueWhatsApp}
+                    onChange={(e) => setAutoSendIssueWhatsApp(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                </label>
 
                 <div className="flex gap-3 pt-1">
                   <button type="button" onClick={() => setShowAddLotModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
