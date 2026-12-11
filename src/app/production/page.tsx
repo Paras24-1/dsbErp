@@ -1524,7 +1524,7 @@ export default function ProductionPage() {
       const matchedC = contractors.find(
         (c) => c.id === lot.worker_id || c.name.toUpperCase() === lot.worker_name?.toUpperCase()
       );
-      setEditLotContractorId(matchedC?.id || lot.worker_id || '');
+      setEditLotContractorId(isCutOnlyLot(lot) ? '__CUT_ONLY__' : (matchedC?.id || lot.worker_id || '__CUT_ONLY__'));
       setEditLotCode(lot.code || '');
       setEditLotSize(lot.size || '');
       setEditLotGiven(String(getGiven(lot)));
@@ -1551,7 +1551,8 @@ export default function ProductionPage() {
       return;
     }
 
-    const contractor = contractors.find((c) => c.id === editLotContractorId);
+    const isUnassigned = editLotContractorId === '__CUT_ONLY__' || !editLotContractorId;
+    const contractor = isUnassigned ? null : contractors.find((c) => c.id === editLotContractorId);
     const fabric = fabrics.find((f) => f.id === editLotFabricId);
     setIsSavingEditLot(true);
     try {
@@ -1563,9 +1564,9 @@ export default function ProductionPage() {
           lot_no: Number(editLotNo) || editLotTarget.lot_no,
           date: editLotDate,
           received_date: editLotRecDate,
-          worker_id: contractor?.id || editLotTarget.worker_id,
-          worker_name: contractor?.name || editLotTarget.worker_name,
-          worker_hindi: contractor?.hindi_name || editLotTarget.worker_hindi,
+          worker_id: isUnassigned ? '' : (contractor?.id || editLotTarget.worker_id),
+          worker_name: isUnassigned ? 'UNASSIGNED (Cut Only)' : (contractor?.name || editLotTarget.worker_name),
+          worker_hindi: isUnassigned ? 'Pending Assignment' : (contractor?.hindi_name || editLotTarget.worker_hindi),
           code: editLotCode.trim(),
           size: editLotSize.trim(),
           given_qty: given,
@@ -1576,7 +1577,7 @@ export default function ProductionPage() {
           fabric_id: editLotFabricId,
           fabric_name: fabric?.fabric_name || editLotTarget.fabric_name || '',
           fabric_consumed_mtr: Number(editLotFabricMtr) || 0,
-          status: editLotStatus,
+          status: isUnassigned ? 'cut_only' : editLotStatus,
           closure_note: editLotNotes.trim(),
         }),
       });
@@ -5415,7 +5416,17 @@ export default function ProductionPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="font-semibold text-slate-700 mb-1 block">Contractor</label>
-                    <select value={editLotContractorId} onChange={(e) => setEditLotContractorId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                    <select
+                      value={editLotContractorId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEditLotContractorId(val);
+                        if (val === '__CUT_ONLY__') setEditLotStatus('cut_only' as any);
+                        else if ((editLotStatus as string) === 'cut_only') setEditLotStatus('cutting');
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold"
+                    >
+                      <option value="__CUT_ONLY__">— Unassigned (Cut Only) —</option>
                       {contractors.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                       ))}
@@ -5439,6 +5450,7 @@ export default function ProductionPage() {
                   <div>
                     <label className="font-semibold text-slate-700 mb-1 block">Stage</label>
                     <select value={editLotStatus} onChange={(e) => setEditLotStatus(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-semibold">
+                      <option value="cut_only">Cut Only (Unassigned)</option>
                       <option value="cutting">Issued</option>
                       <option value="stitching">Partial Recd</option>
                       <option value="verified">Full Recd</option>
@@ -5480,7 +5492,7 @@ export default function ProductionPage() {
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 mb-1 block">Meters Used</label>
-                    <input type="number" step="0.1" min={0} value={editLotFabricMtr} onChange={(e) => setEditLotFabricMtr(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
+                    <input type="number" step="any" min={0} value={editLotFabricMtr} onChange={(e) => setEditLotFabricMtr(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white font-bold" />
                   </div>
                 </div>
 
@@ -5957,6 +5969,7 @@ export default function ProductionPage() {
                                   <label className="text-[11px] font-bold text-slate-800 mb-1 block">Qty 2 ({chosenFab2?.unit || 'mtr'})</label>
                                   <input
                                     type="number"
+                                    step="any"
                                     min={0}
                                     disabled={!newLotFabric2Id}
                                     value={newLotFabric2Mtr}

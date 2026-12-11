@@ -321,11 +321,15 @@ export async function PUT(req: Request) {
       const fabrics = await readStore<any[]>('jobwork:fabric', 'fabric.json', []);
       const fab = fabrics.find((f: any) => f.id === newFabId);
       if (fab) {
-        const otherConsumed = lots
-          .filter((l: any, i: number) => i !== idx && l.fabric_id === newFabId)
-          .reduce((s: number, l: any) => s + (Number(l.fabric_consumed_mtr) || 0), 0);
+        const otherConsumed = lots.reduce((s: number, l: any, i: number) => {
+          if (i === idx) return s;
+          let used = 0;
+          if (l.fabric_id === newFabId) used += Number(l.fabric_consumed_mtr) || 0;
+          if (l.fabric_2_id === newFabId) used += Number(l.fabric_2_consumed_mtr) || 0;
+          return s + used;
+        }, 0);
         const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - otherConsumed);
-        if (newFabMtr > remaining) {
+        if (newFabMtr > remaining + 0.05) {
           return NextResponse.json(
             { success: false, error: `Insufficient fabric stock! Only ${remaining} ${fab.unit || 'mtr'} left in ${fab.fabric_name}.` },
             { status: 400 }
@@ -337,8 +341,9 @@ export async function PUT(req: Request) {
     const rate = Math.max(0, Number(stitching_rate ?? oldLot.stitching_rate) || 0);
     const totalAccounted = recd + rej + short;
     const nextWorkerId = worker_id !== undefined ? worker_id : oldLot.worker_id;
+    const isUnassigned = status === 'cut_only' || !nextWorkerId;
     const autoStatus =
-      status === 'cut_only' || !nextWorkerId
+      isUnassigned
         ? 'cut_only'
         : status === 'bagged'
           ? 'bagged'
@@ -350,6 +355,7 @@ export async function PUT(req: Request) {
 
     const updatedLot = {
       ...oldLot,
+      ...(isUnassigned ? { contractor_accepted: false, pending_deposit: null } : {}),
       lot_no: Number(lot_no ?? oldLot.lot_no),
       challan_no: Number(lot_no ?? oldLot.challan_no ?? oldLot.lot_no),
       date: date ?? oldLot.date,
