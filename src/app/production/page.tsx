@@ -1161,7 +1161,7 @@ export default function ProductionPage() {
         setFabNotes('');
         showToast(
           fabStockStatus === 'in_transit'
-            ? `Saved ${json.fabric.fabric_name} as Ordered / In Transit!`
+            ? `Saved ${json.fabric.fabric_name} as Upcoming!`
             : `Added ${json.fabric.purchased_mtr} ${json.fabric.unit || 'mtr'} of ${json.fabric.fabric_name} to stock!`
         );
         await fetchData();
@@ -2412,7 +2412,7 @@ export default function ProductionPage() {
                 <div className="rounded-2xl border border-sky-300 bg-sky-50 p-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="text-sm font-bold text-sky-950">
-                      🚚 {fabrics.filter((f) => f.stock_status === 'in_transit').length} Fabric Order(s) In Transit (Not Yet Received in Godown)
+                      🚚 {fabrics.filter((f) => f.stock_status === 'in_transit').length} Upcoming Fabric Order(s) (Not Yet Received in Godown)
                     </div>
                     <div className="text-xs text-sky-700">
                       Out-of-city / pending fabric deliveries waiting to be marked received.
@@ -2425,7 +2425,7 @@ export default function ProductionPage() {
                     }}
                     className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-sky-600 hover:bg-sky-700"
                   >
-                    View In-Transit Fabric →
+                    View Upcoming Fabric →
                   </button>
                 </div>
               )}
@@ -3816,7 +3816,7 @@ export default function ProductionPage() {
                   { id: 'register' as const, label: 'Purchase Register' },
                   { id: 'pending_payment' as const, label: `Pending Payment (${pendingPaymentFabrics.length})` },
                   { id: 'in_stock' as const, label: `Fabric In Stock (${inStockFabrics.length})` },
-                  { id: 'in_transit' as const, label: `In Transit / Pending Delivery (${inTransitFabrics.length})` },
+                  { id: 'in_transit' as const, label: `Upcoming (${inTransitFabrics.length})` },
                   { id: 'gr_register' as const, label: `GR Register (${fabricGrs.length})` },
                 ].map((tab) => {
                   const active = fabricSubTab === tab.id;
@@ -3887,7 +3887,7 @@ export default function ProductionPage() {
                 <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
                   <div className="px-5 py-4 border-b bg-sky-50/70 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: '#bae6fd' }}>
                     <div>
-                      <div className="text-sm font-bold text-slate-900">Ordered / In-Transit Fabric ({inTransitFabrics.length})</div>
+                      <div className="text-sm font-bold text-slate-900">Upcoming Fabric ({inTransitFabrics.length})</div>
                       <div className="text-[11px] text-sky-800">Fabric ordered or paid for, but not yet received in godown — click &ldquo;Mark Received&rdquo; when stock arrives</div>
                     </div>
                   </div>
@@ -6926,7 +6926,7 @@ export default function ProductionPage() {
                       }`}
                       style={fabStockStatus !== 'in_transit' ? { borderColor: '#e5e7eb' } : undefined}
                     >
-                      🚚 Ordered / In Transit
+                      🚚 Upcoming
                     </button>
                   </div>
                 </div>
