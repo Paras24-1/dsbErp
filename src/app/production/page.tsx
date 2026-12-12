@@ -587,6 +587,61 @@ export default function ProductionPage() {
   const [autoSendIssueWhatsApp, setAutoSendIssueWhatsApp] = useState(true);
   const [undoItem, setUndoItem] = useState<{ label: string; restore: () => Promise<void> } | null>(null);
   const [barcodeModalLot, setBarcodeModalLot] = useState<LotRow | null>(null);
+  const [tagData, setTagData] = useState<{
+    sizeHeader: string;
+    desc: string;
+    netQty: string;
+    sizeDetail: string;
+    mfdDate: string;
+    colour: string;
+    style: string;
+    material: string;
+    barcode: string;
+    mrp: string;
+    marketedBy: string;
+    origin: string;
+    complaintEmail: string;
+  } | null>(null);
+
+  const openHangTagForLot = (lot: LotRow) => {
+    const now = new Date();
+    const mfd = `${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    setTagData({
+      sizeHeader: (lot.size || 'M').split('/')[0].trim(),
+      desc: lot.code || 'Garment',
+      netQty: '1N',
+      sizeDetail: lot.size || 'M',
+      mfdDate: mfd,
+      colour: (lot.colour || 'MIX').toUpperCase(),
+      style: lot.code || `LOT-${lot.lot_no}`,
+      material: lot.fabric_name || 'Standard',
+      barcode: lot.barcode || `800000${String(lot.lot_no).padStart(8, '0')}`,
+      mrp: String(lot.retail_price || 999),
+      marketedBy: 'Goldy fashion, Delhi-110031',
+      origin: 'India',
+      complaintEmail: 'Jassigirlswear@gmail.com',
+    });
+  };
+
+  const openHangTagForProduct = (p: CustomProduct) => {
+    const now = new Date();
+    const mfd = `${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    setTagData({
+      sizeHeader: (p.sizes || 'M').split('/')[0].trim(),
+      desc: p.name || p.code,
+      netQty: '1N',
+      sizeDetail: p.sizes || 'M',
+      mfdDate: mfd,
+      colour: 'MIX',
+      style: p.code,
+      material: p.gsm || 'Standard',
+      barcode: `800000${String(p.code).replace(/\D/g, '').padStart(8, '0').slice(0, 8)}`,
+      mrp: String(p.wholesale_rate || 999),
+      marketedBy: 'Goldy fashion, Delhi-110031',
+      origin: 'India',
+      complaintEmail: 'Jassigirlswear@gmail.com',
+    });
+  };
   const [lotRegMonth, setLotRegMonth] = useState('');
   const [lotRegDate, setLotRegDate] = useState('');
   const [salesLedger, setSalesLedger] = useState<any[]>([]);
@@ -3012,8 +3067,8 @@ export default function ProductionPage() {
                                     )}
                                     <button
                                       type="button"
-                                      onClick={() => setBarcodeModalLot(lot)}
-                                      title="View / Print Lot Barcode"
+                                      onClick={() => openHangTagForLot(lot)}
+                                      title="View / Print Garment Hang-Tag"
                                       className="p-1 rounded-lg text-slate-700 hover:bg-slate-100"
                                     >
                                       <Hash className="w-3.5 h-3.5" />
@@ -3168,7 +3223,7 @@ export default function ProductionPage() {
                               <td className="px-3 py-2.5 font-bold text-emerald-700">{l.retail_price ? `₹${l.retail_price}` : '—'}</td>
                               <td className="px-3 py-2.5">
                                 <button
-                                  onClick={() => setBarcodeModalLot(l)}
+                                  onClick={() => openHangTagForLot(l)}
                                   className="px-2 py-1 rounded-lg font-mono text-[10px] font-bold bg-slate-100 hover:bg-indigo-50 text-slate-800 hover:text-indigo-700"
                                 >
                                   {l.barcode || `LS-${l.lot_no}`}
@@ -4870,28 +4925,33 @@ export default function ProductionPage() {
                             <div className="text-[10px] text-emerald-600">Wholesale Rate</div>
                           </div>
                         </div>
-                        {(canEdit || canDelete) && (
-                          <div className="flex gap-2 pt-2">
-                            {canEdit && (
-                              <button
-                                onClick={() => openEditProduct(p)}
-                                className="flex-1 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1"
-                                style={{ borderColor: '#e5e7eb' }}
-                              >
-                                <Edit3 className="w-3 h-3" /> Edit
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                onClick={() => handleDeleteProduct(p.id, p.code)}
-                                className="px-3 py-1.5 rounded-xl border text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                                style={{ borderColor: '#fecdd3' }}
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap gap-2 pt-2">
+                          <button
+                            onClick={() => openHangTagForProduct(p)}
+                            className="flex-1 py-1.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1"
+                            style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+                          >
+                            <Printer className="w-3 h-3" /> Print Tag
+                          </button>
+                          {canEdit && (
+                            <button
+                              onClick={() => openEditProduct(p)}
+                              className="px-3 py-1.5 rounded-xl border text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center justify-center gap-1"
+                              style={{ borderColor: '#e5e7eb' }}
+                            >
+                              <Edit3 className="w-3 h-3" /> Edit
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              onClick={() => handleDeleteProduct(p.id, p.code)}
+                              className="px-3 py-1.5 rounded-xl border text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                              style={{ borderColor: '#fecdd3' }}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -6294,58 +6354,198 @@ export default function ProductionPage() {
           </div>
         )}
 
-        {/* Printable Barcode Hangtag Modal */}
-        {barcodeModalLot && (
-          <div className="fixed inset-0 z-[240] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+        {/* Printable Garment Hang-Tag / MRP Label Modal */}
+        {(tagData || barcodeModalLot) && tagData && (
+          <div className="fixed inset-0 z-[240] flex items-center justify-center p-3 sm:p-4" style={{ background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)' }}>
+            <style jsx global>{`
+              @media print {
+                body * { visibility: hidden !important; }
+                #garment-hangtag-sheet, #garment-hangtag-sheet * { visibility: visible !important; }
+                #garment-hangtag-sheet {
+                  position: fixed !important;
+                  left: 50% !important;
+                  top: 12px !important;
+                  transform: translateX(-50%) !important;
+                  width: 300px !important;
+                  background: #ffffff !important;
+                  box-shadow: none !important;
+                }
+              }
+            `}</style>
+            <div className="w-full max-w-2xl rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
               <div className="px-5 py-3.5 border-b flex items-center justify-between print:hidden" style={{ background: '#0a0e1a' }}>
-                <div className="text-sm font-bold text-white">Lot Barcode Tag — #{barcodeModalLot.lot_no}</div>
+                <div className="text-sm font-bold text-white">Garment Hang-Tag &amp; MRP Label</div>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => window.print()}
-                    className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700"
                   >
-                    <Printer className="w-3.5 h-3.5 inline mr-1" /> Print
+                    <Printer className="w-3.5 h-3.5 inline mr-1" /> Print Tag
                   </button>
-                  <button onClick={() => setBarcodeModalLot(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+                  <button onClick={() => { setTagData(null); setBarcodeModalLot(null); }}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
                 </div>
               </div>
-              <div className="p-6 text-center space-y-3">
-                <div className="text-xs font-bold uppercase tracking-widest text-slate-400">LineStitch ERP · Garment Tag</div>
-                <div className="text-lg font-black text-slate-900">{barcodeModalLot.code}</div>
-                <div className="text-xs text-slate-600">
-                  Lot #{barcodeModalLot.lot_no} · Size: <b>{barcodeModalLot.size || 'MIX'}</b> · {getGiven(barcodeModalLot)} pcs
-                </div>
-                <div className="py-3 px-4 rounded-xl border bg-slate-50 inline-block">
-                  <svg width="220" height="56" viewBox="0 0 220 56" className="mx-auto">
-                    {Array.from((barcodeModalLot.barcode || `LS-${barcodeModalLot.lot_no}`).padEnd(14, '0')).map((ch, idx) => {
-                      const code = ch.charCodeAt(0);
-                      const w1 = (code % 3) + 1.5;
-                      const w2 = ((code >> 2) % 2) + 1;
-                      const x = 10 + idx * 14;
-                      return (
-                        <g key={idx}>
-                          <rect x={x} y={4} width={w1} height={46} fill="#0f172a" />
-                          <rect x={x + w1 + 2} y={4} width={w2} height={46} fill="#0f172a" />
-                        </g>
-                      );
-                    })}
-                  </svg>
-                  <div className="font-mono text-xs font-black tracking-widest text-slate-900 mt-1">
-                    {barcodeModalLot.barcode || `LS-${barcodeModalLot.lot_no}`}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
-                  <div className="p-2 rounded-xl bg-amber-50">
-                    <div className="text-[10px] text-amber-700 font-semibold">Cost Price / Pc</div>
-                    <div className="font-black text-amber-900">
-                      {barcodeModalLot.cost_price_per_pc ? `₹${barcodeModalLot.cost_price_per_pc}` : '—'}
+
+              <div className="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-5 max-h-[82vh] overflow-y-auto items-start">
+                {/* Left: Editable Tag Fields */}
+                <div className="space-y-2.5 text-xs print:hidden">
+                  <div className="font-bold text-slate-800 text-xs uppercase tracking-wider">Customize Tag Details</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Top Size Badge</label>
+                      <input value={tagData.sizeHeader} onChange={(e) => setTagData({ ...tagData, sizeHeader: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border font-bold" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">MRP (₹ incl. taxes)</label>
+                      <input value={tagData.mrp} onChange={(e) => setTagData({ ...tagData, mrp: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border font-black text-emerald-700" />
                     </div>
                   </div>
-                  <div className="p-2 rounded-xl bg-emerald-50">
-                    <div className="text-[10px] text-emerald-700 font-semibold">Retail Price (MRP)</div>
-                    <div className="font-black text-emerald-900">
-                      {barcodeModalLot.retail_price ? `₹${barcodeModalLot.retail_price}` : '—'}
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Desc</label>
+                      <input value={tagData.desc} onChange={(e) => setTagData({ ...tagData, desc: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Net Qty</label>
+                      <input value={tagData.netQty} onChange={(e) => setTagData({ ...tagData, netQty: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Size</label>
+                      <input value={tagData.sizeDetail} onChange={(e) => setTagData({ ...tagData, sizeDetail: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Mfd. Date</label>
+                      <input value={tagData.mfdDate} onChange={(e) => setTagData({ ...tagData, mfdDate: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Colour</label>
+                      <input value={tagData.colour} onChange={(e) => setTagData({ ...tagData, colour: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Style</label>
+                      <input value={tagData.style} onChange={(e) => setTagData({ ...tagData, style: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border font-mono" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Fabric / Material</label>
+                      <input value={tagData.material} onChange={(e) => setTagData({ ...tagData, material: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Barcode Number</label>
+                    <input value={tagData.barcode} onChange={(e) => setTagData({ ...tagData, barcode: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border font-mono font-bold" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Marketed By</label>
+                    <input value={tagData.marketedBy} onChange={(e) => setTagData({ ...tagData, marketedBy: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Country of Origin</label>
+                      <input value={tagData.origin} onChange={(e) => setTagData({ ...tagData, origin: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Complaints Email</label>
+                      <input value={tagData.complaintEmail} onChange={(e) => setTagData({ ...tagData, complaintEmail: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Live Printable Hang-Tag Preview */}
+                <div className="flex justify-center">
+                  <div id="garment-hangtag-sheet" className="w-[270px] rounded-2xl border-2 border-slate-800 overflow-hidden bg-white text-slate-900 shadow-lg">
+                    {/* Top Blue Band with Punch Hole & Size */}
+                    <div className="bg-sky-400 px-4 py-2.5 flex items-center justify-between">
+                      <div className="w-4 h-4 rounded-full bg-white border border-slate-400 mx-auto" />
+                      <span className="text-xl font-black text-slate-950">{tagData.sizeHeader}</span>
+                    </div>
+
+                    <div className="p-2.5 space-y-2 text-[10px]">
+                      {/* Desc / Net Qty / Size Table */}
+                      <table className="w-full border-collapse border border-slate-700 text-center">
+                        <thead>
+                          <tr className="bg-slate-50 font-bold">
+                            <th className="border border-slate-700 py-1 px-1">Desc</th>
+                            <th className="border border-slate-700 py-1 px-1">Net Qty</th>
+                            <th className="border border-slate-700 py-1 px-1">Size</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr className="font-semibold">
+                            <td className="border border-slate-700 py-1 px-1">{tagData.desc}</td>
+                            <td className="border border-slate-700 py-1 px-1">{tagData.netQty}</td>
+                            <td className="border border-slate-700 py-1 px-1">{tagData.sizeDetail}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      {/* Mfd / Style / Material */}
+                      <table className="w-full border-collapse border border-slate-700 text-[10px]">
+                        <tbody>
+                          <tr>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold w-1/3">Mfd. Date</td>
+                            <td className="border border-slate-700 px-1.5 py-1 font-semibold">{tagData.mfdDate}</td>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold text-center">{tagData.colour}</td>
+                          </tr>
+                          <tr>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold">Style</td>
+                            <td colSpan={2} className="border border-slate-700 px-1.5 py-1 font-mono font-bold">{tagData.style}</td>
+                          </tr>
+                          <tr>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold">Material</td>
+                            <td colSpan={2} className="border border-slate-700 px-1.5 py-1 font-semibold">{tagData.material}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      {/* Barcode */}
+                      <div className="text-center py-1">
+                        <svg width="210" height="44" viewBox="0 0 210 44" className="mx-auto">
+                          {Array.from(tagData.barcode.padEnd(14, '0').slice(0, 14)).map((ch, idx) => {
+                            const code = ch.charCodeAt(0);
+                            const w1 = (code % 3) + 1.5;
+                            const w2 = ((code >> 2) % 2) + 1;
+                            const x = 8 + idx * 14;
+                            return (
+                              <g key={idx}>
+                                <rect x={x} y={2} width={w1} height={38} fill="#0f172a" />
+                                <rect x={x + w1 + 2} y={2} width={w2} height={38} fill="#0f172a" />
+                              </g>
+                            );
+                          })}
+                        </svg>
+                        <div className="font-mono text-[11px] font-black tracking-widest">{tagData.barcode}</div>
+                      </div>
+
+                      {/* Marketed By / Origin / Complaints */}
+                      <table className="w-full border-collapse border border-slate-700 text-[9.5px]">
+                        <tbody>
+                          <tr>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold w-1/3">Imported &amp; Marketed By</td>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold">{tagData.marketedBy}</td>
+                          </tr>
+                          <tr>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold">Country of Origin</td>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold">{tagData.origin}</td>
+                          </tr>
+                          <tr>
+                            <td className="border border-slate-700 px-1.5 py-1 font-bold">Consumer Complaints</td>
+                            <td className="border border-slate-700 px-1.5 py-1 font-semibold break-all">{tagData.complaintEmail}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      {/* MRP + Retain for Return */}
+                      <div className="text-center pt-1 space-y-1">
+                        <div className="text-[10px] font-bold">MRP (incl. of all taxes)</div>
+                        <div className="text-2xl font-black tracking-tight">₹{tagData.mrp}</div>
+                        <div className="bg-slate-900 text-white text-[9px] font-black tracking-widest py-1 rounded">
+                          RETAIN FOR RETURN
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
