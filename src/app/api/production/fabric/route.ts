@@ -83,6 +83,8 @@ export async function GET() {
       return {
         ...f,
         unit: f.unit || 'mtr',
+        stock_status: f.stock_status === 'in_transit' ? 'in_transit' : 'received',
+        received_date: f.received_date || '',
         credit_days: creditDays,
         due_date: dueDate,
         days_overdue: daysOverdue,
@@ -218,11 +220,14 @@ export async function POST(req: Request) {
       }
     }
 
+    const stockStatus = body.stock_status === 'in_transit' ? 'in_transit' : 'received';
     const newFabric = {
       id: `FAB-${Date.now().toString().slice(-5)}`,
       date: purchaseDate,
       due_date: dueDate,
       credit_days: creditDays,
+      stock_status: stockStatus,
+      received_date: stockStatus === 'received' ? purchaseDate : '',
       fabric_name: (body.fabric_name || 'Fabric Roll').trim(),
       supplier: (body.supplier || '').trim(),
       supplier_id: body.supplier_id || '',

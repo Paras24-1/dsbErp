@@ -92,6 +92,8 @@ interface FabricBatch {
   due_date?: string;
   days_overdue?: number;
   days_since_purchase?: number;
+  stock_status?: 'received' | 'in_transit';
+  received_date?: string;
   notes: string;
   lots_used?: Array<{ lot_no: number; contractor: string; mtr: number; date: string }>;
 }
@@ -424,7 +426,8 @@ export default function ProductionPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   // Fabric Stock Modal & Fabric Supplier Payment Modal
-  const [fabricSubTab, setFabricSubTab] = useState<'all' | 'register' | 'pending_payment' | 'in_stock' | 'gr_register'>('all');
+  const [fabricSubTab, setFabricSubTab] = useState<'all' | 'register' | 'pending_payment' | 'in_stock' | 'in_transit' | 'gr_register'>('all');
+  const [fabStockStatus, setFabStockStatus] = useState<'received' | 'in_transit'>('received');
   const [fabRegVendorFilter, setFabRegVendorFilter] = useState<string>('ALL');
   const [fabRegDateSort, setFabRegDateSort] = useState<'desc' | 'asc'>('desc');
   const [showFabricModal, setShowFabricModal] = useState(false);
@@ -1137,6 +1140,7 @@ export default function ProductionPage() {
           rate_per_mtr: Number(fabRatePerMtr) || 0,
           date: fabDate,
           credit_days: Number(fabCreditDays) || 30,
+          stock_status: fabStockStatus,
           notes: fabNotes,
         }),
       });
@@ -1153,14 +1157,43 @@ export default function ProductionPage() {
         setFabPurchasedMtr('');
         setFabRatePerMtr('');
         setFabCreditDays('30');
+        setFabStockStatus('received');
         setFabNotes('');
-        showToast(`Added ${json.fabric.purchased_mtr} ${json.fabric.unit || 'mtr'} of ${json.fabric.fabric_name} to stock!`);
+        showToast(
+          fabStockStatus === 'in_transit'
+            ? `Saved ${json.fabric.fabric_name} as Ordered / In Transit!`
+            : `Added ${json.fabric.purchased_mtr} ${json.fabric.unit || 'mtr'} of ${json.fabric.fabric_name} to stock!`
+        );
         await fetchData();
       } else {
         showToast(json.error || 'Could not save fabric');
       }
     } finally {
       setIsSavingFabric(false);
+    }
+  };
+
+  const handleMarkFabricReceived = async (fab: FabricBatch) => {
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const res = await fetch('/api/production/fabric', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: fab.id,
+          stock_status: 'received',
+          received_date: today,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Marked "${fab.fabric_name}" as Received in Stock!`);
+        await fetchData();
+      } else {
+        showToast(json.error || 'Could not update fabric status');
+      }
+    } catch {
+      showToast('Failed to mark fabric received');
     }
   };
 
@@ -2373,6 +2406,29 @@ export default function ProductionPage() {
                   );
                 })}
               </div>
+
+              {/* In-Transit Fabric Reminder Banner */}
+              {!isContractor && fabrics.some((f) => f.stock_status === 'in_transit') && (
+                <div className="rounded-2xl border border-sky-300 bg-sky-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-sky-950">
+                      🚚 {fabrics.filter((f) => f.stock_status === 'in_transit').length} Fabric Order(s) In Transit (Not Yet Received in Godown)
+                    </div>
+                    <div className="text-xs text-sky-700">
+                      Out-of-city / pending fabric deliveries waiting to be marked received.
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setActiveView('fabric');
+                      setFabricSubTab('in_transit');
+                    }}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-sky-600 hover:bg-sky-700"
+                  >
+                    View In-Transit Fabric →
+                  </button>
+                </div>
+              )}
 
               {/* Pending Contractor Deposits Banner (Admin Approval) */}
               {!isContractor && lots.some((l) => l.pending_deposit) && (
@@ -3706,8 +3762,11 @@ export default function ProductionPage() {
             const pendingPaymentFabrics = fabrics
               .filter((f) => getFabBalance(f) > 0)
               .sort((a, b) => (b.days_overdue ?? 0) - (a.days_overdue ?? 0));
+            const inTransitFabrics = fabrics
+              .filter((f) => f.stock_status === 'in_transit')
+              .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
             const inStockFabrics = fabrics
-              .filter((f) => (Number(f.remaining_mtr) || 0) > 0)
+              .filter((f) => (Number(f.remaining_mtr) || 0) > 0 && f.stock_status !== 'in_transit')
               .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             const registerVendorOptions = Array.from(
               new Set([
@@ -3757,6 +3816,7 @@ export default function ProductionPage() {
                   { id: 'register' as const, label: 'Purchase Register' },
                   { id: 'pending_payment' as const, label: `Pending Payment (${pendingPaymentFabrics.length})` },
                   { id: 'in_stock' as const, label: `Fabric In Stock (${inStockFabrics.length})` },
+                  { id: 'in_transit' as const, label: `In Transit / Pending Delivery (${inTransitFabrics.length})` },
                   { id: 'gr_register' as const, label: `GR Register (${fabricGrs.length})` },
                 ].map((tab) => {
                   const active = fabricSubTab === tab.id;
@@ -3823,6 +3883,64 @@ export default function ProductionPage() {
               </div>
 
               {/* SUB-TAB: PURCHASE REGISTER (Date-wise & Vendor-wise) */}
+              {fabricSubTab === 'in_transit' && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b bg-sky-50/70 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: '#bae6fd' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Ordered / In-Transit Fabric ({inTransitFabrics.length})</div>
+                      <div className="text-[11px] text-sky-800">Fabric ordered or paid for, but not yet received in godown — click &ldquo;Mark Received&rdquo; when stock arrives</div>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Order Date', 'Days Waiting', 'Vendor', 'Fabric Name', 'Ordered Qty', 'Bill', 'Paid', 'Balance', 'Action'].map((h) => (
+                            <th key={h} className="px-4 py-2.5 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {inTransitFabrics.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="px-4 py-8 text-center text-emerald-600 font-semibold">All ordered fabric batches have been received!</td>
+                          </tr>
+                        ) : (
+                          inTransitFabrics.map((f) => {
+                            const due = getFabBalance(f);
+                            const daysWait = f.days_since_purchase ?? 0;
+                            return (
+                              <tr key={f.id} className="hover:bg-slate-50">
+                                <td className="px-4 py-3 whitespace-nowrap text-slate-600">{f.date}</td>
+                                <td className="px-4 py-3 whitespace-nowrap">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${daysWait >= 5 ? 'bg-rose-100 text-rose-700' : 'bg-sky-100 text-sky-700'}`}>
+                                    {daysWait} days waiting
+                                  </span>
+                                </td>
+                                <td className="px-4 py-3 font-bold text-slate-800">{f.supplier || '—'}</td>
+                                <td className="px-4 py-3 font-semibold text-slate-900">{f.fabric_name}</td>
+                                <td className="px-4 py-3 font-black text-indigo-700">{f.purchased_mtr} {f.unit || 'mtr'}</td>
+                                <td className="px-4 py-3 font-semibold">₹{(Number(f.total_cost) || 0).toLocaleString('en-IN')}</td>
+                                <td className="px-4 py-3 font-semibold text-emerald-600">₹{(Number(f.paid_amount) || 0).toLocaleString('en-IN')}</td>
+                                <td className="px-4 py-3 font-bold text-amber-600">₹{Math.max(0, due).toLocaleString('en-IN')}</td>
+                                <td className="px-4 py-3">
+                                  <button
+                                    onClick={() => handleMarkFabricReceived(f)}
+                                    className="px-3 py-1.5 rounded-xl text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700"
+                                  >
+                                    ✓ Mark Received
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
               {fabricSubTab === 'register' && (
                 <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
                   <div className="px-5 py-4 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#f3f4f6' }}>
@@ -6781,6 +6899,35 @@ export default function ProductionPage() {
                   <div>
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Credit Period (Days)</label>
                     <input type="number" min={0} value={fabCreditDays} onChange={(e) => setFabCreditDays(e.target.value)} placeholder="30" className="w-full px-3 py-2 text-xs font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 mb-1.5 block">Delivery / Stock Status</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFabStockStatus('received')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                        fabStockStatus === 'received'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                      style={fabStockStatus !== 'received' ? { borderColor: '#e5e7eb' } : undefined}
+                    >
+                      ✓ Received in Godown
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFabStockStatus('in_transit')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition ${
+                        fabStockStatus === 'in_transit'
+                          ? 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                      style={fabStockStatus !== 'in_transit' ? { borderColor: '#e5e7eb' } : undefined}
+                    >
+                      🚚 Ordered / In Transit
+                    </button>
                   </div>
                 </div>
                 <div>
