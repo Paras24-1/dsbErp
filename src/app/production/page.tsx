@@ -6390,15 +6390,9 @@ export default function ProductionPage() {
                 {/* Left: Editable Tag Fields */}
                 <div className="space-y-2.5 text-xs print:hidden">
                   <div className="font-bold text-slate-800 text-xs uppercase tracking-wider">Customize Tag Details</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">Top Size Badge</label>
-                      <input value={tagData.sizeHeader} onChange={(e) => setTagData({ ...tagData, sizeHeader: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border font-bold" />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">MRP (₹ incl. taxes)</label>
-                      <input value={tagData.mrp} onChange={(e) => setTagData({ ...tagData, mrp: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border font-black text-emerald-700" />
-                    </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-0.5">MRP (₹ incl. taxes)</label>
+                    <input value={tagData.mrp} onChange={(e) => setTagData({ ...tagData, mrp: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border font-black text-emerald-700" />
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
@@ -6457,10 +6451,9 @@ export default function ProductionPage() {
                 {/* Right: Live Printable Hang-Tag Preview */}
                 <div className="flex justify-center">
                   <div id="garment-hangtag-sheet" className="w-[270px] rounded-2xl border-2 border-slate-800 overflow-hidden bg-white text-slate-900 shadow-lg">
-                    {/* Top Blue Band with Punch Hole & Size */}
-                    <div className="bg-sky-400 px-4 py-2.5 flex items-center justify-between">
-                      <div className="w-4 h-4 rounded-full bg-white border border-slate-400 mx-auto" />
-                      <span className="text-xl font-black text-slate-950">{tagData.sizeHeader}</span>
+                    {/* Top Blue Band with Punch Hole */}
+                    <div className="bg-sky-400 px-4 py-3 flex items-center justify-center">
+                      <div className="w-4 h-4 rounded-full bg-white border border-slate-400" />
                     </div>
 
                     <div className="p-2.5 space-y-2 text-[10px]">
