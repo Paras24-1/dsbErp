@@ -44,12 +44,18 @@ export async function GET() {
       const linkedLots = lots.filter(
         (l: any) =>
           (l.fabric_id === f.id && Number(l.fabric_consumed_mtr) > 0) ||
-          (l.fabric_2_id === f.id && Number(l.fabric_2_consumed_mtr) > 0)
+          (l.fabric_2_id === f.id && Number(l.fabric_2_consumed_mtr) > 0) ||
+          (Array.isArray(l.extra_fabrics) && l.extra_fabrics.some((ef: any) => ef.fabric_id === f.id && Number(ef.mtr) > 0))
       );
       const consumedMtr = linkedLots.reduce((sum: number, l: any) => {
         let used = 0;
         if (l.fabric_id === f.id) used += Number(l.fabric_consumed_mtr) || 0;
         if (l.fabric_2_id === f.id) used += Number(l.fabric_2_consumed_mtr) || 0;
+        if (Array.isArray(l.extra_fabrics)) {
+          l.extra_fabrics.forEach((ef: any) => {
+            if (ef.fabric_id === f.id) used += Number(ef.mtr) || 0;
+          });
+        }
         return sum + used;
       }, 0);
       const batchGrs = fabricGrs.filter((g: any) => g.fabric_id === f.id);
@@ -206,9 +212,6 @@ export async function POST(req: Request) {
     }
 
     const fabrics = await readStore<any[]>(FABRIC_KEY, FABRIC_FILE, []);
-    const purchased = Number(body.purchased_mtr) || 0;
-    const rate = Number(body.rate_per_mtr) || 0;
-    const unit = ['mtr', 'kg', 'yards'].includes(body.unit) ? body.unit : 'mtr';
     const purchaseDate = body.date || new Date().toISOString().slice(0, 10);
     const creditDays = Math.max(0, Number(body.credit_days ?? 30) || 0);
     let dueDate = (body.due_date || '').trim();
@@ -221,6 +224,45 @@ export async function POST(req: Request) {
     }
 
     const stockStatus = body.stock_status === 'in_transit' ? 'in_transit' : 'received';
+
+    // Multi-item / Set-wise bill support
+    if (Array.isArray(body.items) && body.items.length > 0) {
+      const baseTs = Date.now().toString().slice(-5);
+      const created: any[] = [];
+      body.items.forEach((it: any, idx: number) => {
+        const p = Number(it.purchased_mtr) || 0;
+        const r = Number(it.rate_per_mtr) || 0;
+        const u = ['mtr', 'kg', 'yards'].includes(it.unit) ? it.unit : 'mtr';
+        if (!String(it.fabric_name || '').trim() || p <= 0) return;
+        const item = {
+          id: `FAB-${baseTs}-${idx + 1}`,
+          date: purchaseDate,
+          due_date: dueDate,
+          credit_days: creditDays,
+          stock_status: stockStatus,
+          received_date: stockStatus === 'received' ? purchaseDate : '',
+          fabric_name: String(it.fabric_name).trim(),
+          supplier: (body.supplier || '').trim(),
+          supplier_id: body.supplier_id || '',
+          unit: u,
+          purchased_mtr: p,
+          rate_per_mtr: r,
+          total_cost: p * r,
+          notes: (it.notes || body.notes || '').trim(),
+        };
+        created.push(item);
+      });
+      if (created.length === 0) {
+        return NextResponse.json({ success: false, error: 'Add at least 1 valid fabric item with quantity > 0' }, { status: 400 });
+      }
+      fabrics.unshift(...created.reverse());
+      await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
+      return NextResponse.json({ success: true, fabrics: created, count: created.length });
+    }
+
+    const purchased = Number(body.purchased_mtr) || 0;
+    const rate = Number(body.rate_per_mtr) || 0;
+    const unit = ['mtr', 'kg', 'yards'].includes(body.unit) ? body.unit : 'mtr';
     const newFabric = {
       id: `FAB-${Date.now().toString().slice(-5)}`,
       date: purchaseDate,

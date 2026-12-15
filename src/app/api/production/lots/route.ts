@@ -66,10 +66,14 @@ export async function POST(req: Request) {
         );
       }
 
-      // Validate fabric stock for Fabric 1 and optional Fabric 2
+      // Validate fabric stock for Fabric 1, Fabric 2, and any extra_fabrics (sets)
+      const extraChecks = Array.isArray(single.extra_fabrics)
+        ? single.extra_fabrics.map((ef: any) => ({ id: ef.fabric_id, mtr: Number(ef.mtr) || 0 }))
+        : [];
       const fabChecks = [
         { id: single.fabric_id, mtr: Number(single.fabric_consumed_mtr) || 0 },
         { id: single.fabric_2_id, mtr: Number(single.fabric_2_consumed_mtr) || 0 },
+        ...extraChecks,
       ].filter((x) => x.id && x.mtr > 0);
 
       if (fabChecks.length > 0) {
@@ -87,6 +91,11 @@ export async function POST(req: Request) {
             let used = 0;
             if (l.fabric_id === fab.id) used += Number(l.fabric_consumed_mtr) || 0;
             if (l.fabric_2_id === fab.id) used += Number(l.fabric_2_consumed_mtr) || 0;
+            if (Array.isArray(l.extra_fabrics)) {
+              l.extra_fabrics.forEach((ef: any) => {
+                if (ef.fabric_id === fab.id) used += Number(ef.mtr) || 0;
+              });
+            }
             return s + used;
           }, 0);
           const grQty = fabricGrs

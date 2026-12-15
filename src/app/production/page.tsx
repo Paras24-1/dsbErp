@@ -436,6 +436,15 @@ export default function ProductionPage() {
   const [fabUnit, setFabUnit] = useState<'mtr' | 'kg' | 'yards'>('mtr');
   const [fabPurchasedMtr, setFabPurchasedMtr] = useState('');
   const [fabRatePerMtr, setFabRatePerMtr] = useState('');
+  const [fabBillItems, setFabBillItems] = useState<Array<{ fabric_name: string; unit: 'mtr' | 'kg' | 'yards'; purchased_mtr: string; rate_per_mtr: string }>>([
+    { fabric_name: '', unit: 'mtr', purchased_mtr: '', rate_per_mtr: '' },
+  ]);
+  const [receiveUpcomingTarget, setReceiveUpcomingTarget] = useState<FabricBatch | null>(null);
+  const [recUpQty, setRecUpQty] = useState('');
+  const [recUpRate, setRecUpRate] = useState('');
+  const [recUpDate, setRecUpDate] = useState(new Date().toISOString().slice(0, 10));
+  const [recUpNotes, setRecUpNotes] = useState('');
+  const [isSavingRecUp, setIsSavingRecUp] = useState(false);
   const [fabDate, setFabDate] = useState(new Date().toISOString().slice(0, 10));
   const [fabCreditDays, setFabCreditDays] = useState('30');
   const [fabNotes, setFabNotes] = useState('');
@@ -579,6 +588,7 @@ export default function ProductionPage() {
   const [newLotFabricMtr, setNewLotFabricMtr] = useState('');
   const [newLotFabric2Id, setNewLotFabric2Id] = useState('');
   const [newLotFabric2Mtr, setNewLotFabric2Mtr] = useState('');
+  const [extraLotFabrics, setExtraLotFabrics] = useState<Array<{ fabric_id: string; mtr: string }>>([]);
   const [newLotMaster, setNewLotMaster] = useState('MAIN');
   const [useCustomMaster, setUseCustomMaster] = useState(false);
   const [newLotCuttingRate, setNewLotCuttingRate] = useState('0');
@@ -1158,8 +1168,9 @@ export default function ProductionPage() {
   };
 
   const handleSaveFabric = async () => {
-    if (!fabName.trim() || !fabPurchasedMtr) {
-      showToast('Enter fabric name and purchased quantity');
+    const validItems = fabBillItems.filter((it) => it.fabric_name.trim() && (Number(it.purchased_mtr) || 0) > 0);
+    if (validItems.length === 0) {
+      showToast('Enter at least 1 fabric item with name and quantity');
       return;
     }
     setIsSavingFabric(true);
@@ -1188,11 +1199,13 @@ export default function ProductionPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          fabric_name: fabName,
+          items: validItems.map((it) => ({
+            fabric_name: it.fabric_name.trim(),
+            unit: it.unit,
+            purchased_mtr: Number(it.purchased_mtr) || 0,
+            rate_per_mtr: Number(it.rate_per_mtr) || 0,
+          })),
           supplier: supplierName,
-          unit: fabUnit,
-          purchased_mtr: Number(fabPurchasedMtr) || 0,
-          rate_per_mtr: Number(fabRatePerMtr) || 0,
           date: fabDate,
           credit_days: Number(fabCreditDays) || 30,
           stock_status: fabStockStatus,
@@ -1211,13 +1224,14 @@ export default function ProductionPage() {
         setFabUnit('mtr');
         setFabPurchasedMtr('');
         setFabRatePerMtr('');
+        setFabBillItems([{ fabric_name: '', unit: 'mtr', purchased_mtr: '', rate_per_mtr: '' }]);
         setFabCreditDays('30');
         setFabStockStatus('received');
         setFabNotes('');
         showToast(
           fabStockStatus === 'in_transit'
-            ? `Saved ${json.fabric.fabric_name} as Upcoming!`
-            : `Added ${json.fabric.purchased_mtr} ${json.fabric.unit || 'mtr'} of ${json.fabric.fabric_name} to stock!`
+            ? `Saved ${validItems.length} item(s) as Upcoming!`
+            : `Added ${validItems.length} item(s) to Fabric Stock!`
         );
         await fetchData();
       } else {
@@ -1228,27 +1242,49 @@ export default function ProductionPage() {
     }
   };
 
-  const handleMarkFabricReceived = async (fab: FabricBatch) => {
+  const handleMarkFabricReceived = (fab: FabricBatch) => {
+    setReceiveUpcomingTarget(fab);
+    setRecUpQty(String(fab.purchased_mtr || ''));
+    setRecUpRate(String(fab.rate_per_mtr || ''));
+    setRecUpDate(new Date().toISOString().slice(0, 10));
+    setRecUpNotes(fab.notes || '');
+  };
+
+  const handleConfirmReceiveUpcoming = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!receiveUpcomingTarget) return;
+    const qty = Number(recUpQty) || 0;
+    const rate = Number(recUpRate) || 0;
+    if (qty <= 0) {
+      showToast('Enter received quantity greater than 0');
+      return;
+    }
+    setIsSavingRecUp(true);
     try {
-      const today = new Date().toISOString().slice(0, 10);
       const res = await fetch('/api/production/fabric', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: fab.id,
+          id: receiveUpcomingTarget.id,
           stock_status: 'received',
-          received_date: today,
+          purchased_mtr: qty,
+          rate_per_mtr: rate,
+          received_date: recUpDate || new Date().toISOString().slice(0, 10),
+          notes: recUpNotes.trim(),
         }),
       });
       const json = await res.json();
       if (json.success) {
-        showToast(`Marked "${fab.fabric_name}" as Received in Stock!`);
+        showToast(`Received "${receiveUpcomingTarget.fabric_name}" (${qty} ${receiveUpcomingTarget.unit || 'mtr'} @ ₹${rate}) into Fabric In Stock!`);
+        setReceiveUpcomingTarget(null);
         await fetchData();
       } else {
         showToast(json.error || 'Could not update fabric status');
       }
     } catch {
       showToast('Failed to mark fabric received');
+    } finally {
+      setIsSavingRecUp(false);
     }
   };
 
@@ -1889,9 +1925,19 @@ export default function ProductionPage() {
       }
     }
 
+    const validExtraFabrics = extraLotFabrics
+      .filter((ef) => ef.fabric_id && (Number(ef.mtr) || 0) > 0)
+      .map((ef) => ({
+        fabric_id: ef.fabric_id,
+        fabric_name: fabrics.find((f) => f.id === ef.fabric_id)?.fabric_name || '',
+        mtr: Number(ef.mtr) || 0,
+        rate: Number(fabrics.find((f) => f.id === ef.fabric_id)?.rate_per_mtr) || 0,
+      }));
+
     const totalFabCost =
       consumedMtr * (Number(selectedFabric.rate_per_mtr) || 0) +
-      (selectedFabric2 && consumedMtr2 > 0 ? consumedMtr2 * (Number(selectedFabric2.rate_per_mtr) || 0) : 0);
+      (selectedFabric2 && consumedMtr2 > 0 ? consumedMtr2 * (Number(selectedFabric2.rate_per_mtr) || 0) : 0) +
+      validExtraFabrics.reduce((s, ef) => s + ef.mtr * ef.rate, 0);
     const fabricCostPerPc = given > 0 ? Number((totalFabCost / given).toFixed(2)) : 0;
     const cuttingRate = Math.max(0, Number(newLotCuttingRate) || 0);
     const processRate = Math.max(0, Number(newLotProcessRate) || 0);
@@ -1945,6 +1991,11 @@ export default function ProductionPage() {
               fabric_2_id: selectedFabric2.id,
               fabric_2_name: selectedFabric2.fabric_name,
               fabric_2_consumed_mtr: consumedMtr2,
+            }
+          : {}),
+        ...(validExtraFabrics.length > 0
+          ? {
+              extra_fabrics: validExtraFabrics.map(({ fabric_id, fabric_name, mtr }) => ({ fabric_id, fabric_name, mtr })),
             }
           : {}),
       };
@@ -6165,6 +6216,70 @@ export default function ProductionPage() {
                               </div>
                             );
                           })()}
+                          {extraLotFabrics.map((ef, idx) => {
+                            const chosenEf = fabrics.find((f) => f.id === ef.fabric_id);
+                            const reqEf = Number(ef.mtr) || 0;
+                            return (
+                              <div key={idx} className="grid grid-cols-3 gap-2 pt-2 border-t border-indigo-200/70">
+                                <div className="col-span-2">
+                                  <div className="flex items-center justify-between mb-1">
+                                    <label className="text-[11px] font-bold text-indigo-800">Fabric / Set {idx + 3}</label>
+                                    <button
+                                      type="button"
+                                      onClick={() => setExtraLotFabrics((prev) => prev.filter((_, i) => i !== idx))}
+                                      className="text-[10px] font-bold text-rose-600 hover:underline"
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                  <select
+                                    value={ef.fabric_id}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setExtraLotFabrics((prev) => prev.map((row, i) => (i === idx ? { ...row, fabric_id: val } : row)));
+                                    }}
+                                    className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
+                                    style={{ borderColor: '#c7d2fe' }}
+                                  >
+                                    <option value="">— Select Fabric / Set —</option>
+                                    {fabrics.filter((f) => f.remaining_mtr > 0).map((f) => (
+                                      <option key={f.id} value={f.id}>
+                                        {f.fabric_name} ({f.remaining_mtr} {f.unit || 'mtr'} left · ₹{f.rate_per_mtr}/{f.unit || 'mtr'})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="text-[11px] font-bold text-indigo-800 mb-1 block">Consume ({chosenEf?.unit || 'mtr'})</label>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min={0}
+                                    value={ef.mtr}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setExtraLotFabrics((prev) => prev.map((row, i) => (i === idx ? { ...row, mtr: val } : row)));
+                                    }}
+                                    placeholder="e.g. 50"
+                                    className="w-full px-2.5 py-2 text-xs font-black rounded-xl border bg-white"
+                                    style={{ borderColor: chosenEf && reqEf > chosenEf.remaining_mtr ? '#ef4444' : '#c7d2fe' }}
+                                  />
+                                </div>
+                                {chosenEf && reqEf > chosenEf.remaining_mtr && (
+                                  <div className="col-span-3 text-[11px] font-bold text-rose-600">
+                                    Fabric {idx + 3} exceeds stock ({chosenEf.remaining_mtr} {chosenEf.unit || 'mtr'} left)!
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => setExtraLotFabrics((prev) => [...prev, { fabric_id: '', mtr: '' }])}
+                            className="w-full py-1.5 px-3 rounded-xl border border-dashed border-indigo-300 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100/60 transition"
+                          >
+                            + Add Another Fabric / Set (3rd, 4th…)
+                          </button>
                         </>
                       )}
                     </div>
@@ -6306,9 +6421,14 @@ export default function ProductionPage() {
                   const pcs = Math.max(1, Number(newLotGiven) || 0);
                   const fab1 = fabrics.find((f) => f.id === newLotFabricId);
                   const fab2 = fabrics.find((f) => f.id === newLotFabric2Id);
+                  const extraFabCost = extraLotFabrics.reduce((sum, ef) => {
+                    const f = fabrics.find((x) => x.id === ef.fabric_id);
+                    return sum + (Number(ef.mtr) || 0) * (Number(f?.rate_per_mtr) || 0);
+                  }, 0);
                   const fabCostTotal =
                     (Number(newLotFabricMtr) || 0) * (Number(fab1?.rate_per_mtr) || 0) +
-                    (Number(newLotFabric2Mtr) || 0) * (Number(fab2?.rate_per_mtr) || 0);
+                    (Number(newLotFabric2Mtr) || 0) * (Number(fab2?.rate_per_mtr) || 0) +
+                    extraFabCost;
                   const fabPerPc = Number(newLotGiven) > 0 ? fabCostTotal / pcs : 0;
                   const cutPerPc = Number(newLotCuttingRate) || 0;
                   const procPerPc = Number(newLotProcessRate) || 0;
@@ -6992,40 +7112,117 @@ export default function ProductionPage() {
         {/* Purchase Fabric Modal */}
         {showFabricModal && (
           <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
-              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+            <div className="w-full max-w-xl rounded-2xl border overflow-hidden bg-white shadow-2xl max-h-[90vh] flex flex-col" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between shrink-0" style={{ background: '#0a0e1a' }}>
                 <div>
-                  <div className="text-sm font-bold text-white">Purchase Fabric Stock</div>
-                  <div className="text-[11px] text-emerald-300">Auto-deducts meters as you issue job-work lots</div>
+                  <div className="text-sm font-bold text-white">Purchase Fabric Stock (Multi-Item / Set-Wise Bill)</div>
+                  <div className="text-[11px] text-emerald-300">Add 1 or 4–5 fabric sets from a single bill (e.g. 500×76, 460×76)</div>
                 </div>
                 <button onClick={() => setShowFabricModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
               </div>
-              <div className="p-5 space-y-3.5">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Fabric Name / Quality</label>
-                  <input value={fabName} onChange={(e) => setFabName(e.target.value)} placeholder="e.g. 270 GSM Cotton Fleece Black" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
-                </div>
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Unit</label>
-                    <select
-                      value={fabUnit}
-                      onChange={(e) => setFabUnit(e.target.value as any)}
-                      className="w-full px-2.5 py-2 text-xs font-bold rounded-xl border bg-white"
-                      style={{ borderColor: '#e5e7eb' }}
+              <div className="p-5 space-y-3.5 overflow-y-auto">
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-800">Bill Items / Fabric Sets ({fabBillItems.length})</label>
+                    <button
+                      type="button"
+                      onClick={() => setFabBillItems((prev) => [...prev, { fabric_name: '', unit: prev[0]?.unit || 'mtr', purchased_mtr: '', rate_per_mtr: '' }])}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold hover:bg-emerald-100 transition"
                     >
-                      <option value="mtr">Meters (mtr)</option>
-                      <option value="kg">Kilograms (kg)</option>
-                      <option value="yards">Yards (yd)</option>
-                    </select>
+                      + Add Item / Set
+                    </button>
                   </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Qty ({fabUnit})</label>
-                    <input type="number" min={1} value={fabPurchasedMtr} onChange={(e) => setFabPurchasedMtr(e.target.value)} placeholder="e.g. 5000" className="w-full px-2.5 py-2 text-sm font-black rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
-                  </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Rate (₹/{fabUnit})</label>
-                    <input type="number" min={0} value={fabRatePerMtr} onChange={(e) => setFabRatePerMtr(e.target.value)} placeholder="e.g. 145" className="w-full px-2.5 py-2 text-sm font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  {fabBillItems.map((item, idx) => {
+                    const rowAmt = (Number(item.purchased_mtr) || 0) * (Number(item.rate_per_mtr) || 0);
+                    return (
+                      <div key={idx} className="p-3 rounded-xl border bg-slate-50/70 space-y-2" style={{ borderColor: '#e5e7eb' }}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-slate-500 uppercase">Item #{idx + 1}</span>
+                          <div className="flex items-center gap-2">
+                            {rowAmt > 0 && (
+                              <span className="text-[11px] font-black text-emerald-700">₹{rowAmt.toLocaleString('en-IN')}</span>
+                            )}
+                            {fabBillItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setFabBillItems((prev) => prev.filter((_, i) => i !== idx))}
+                                className="text-[11px] font-bold text-rose-600 hover:underline"
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div>
+                          <input
+                            value={item.fabric_name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFabBillItems((prev) => prev.map((r, i) => (i === idx ? { ...r, fabric_name: val } : r)));
+                            }}
+                            placeholder={`Fabric Name / Set #${idx + 1} (e.g. 270 GSM Cotton Fleece Set ${idx + 1})`}
+                            className="w-full px-3 py-2 text-xs rounded-xl border bg-white"
+                            style={{ borderColor: '#e5e7eb' }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Unit</label>
+                            <select
+                              value={item.unit}
+                              onChange={(e) => {
+                                const val = e.target.value as 'mtr' | 'kg' | 'yards';
+                                setFabBillItems((prev) => prev.map((r, i) => (i === idx ? { ...r, unit: val } : r)));
+                              }}
+                              className="w-full px-2 py-1.5 text-xs font-bold rounded-xl border bg-white"
+                              style={{ borderColor: '#e5e7eb' }}
+                            >
+                              <option value="mtr">Meters (mtr)</option>
+                              <option value="kg">Kilograms (kg)</option>
+                              <option value="yards">Yards (yd)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Qty ({item.unit})</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min={0}
+                              value={item.purchased_mtr}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFabBillItems((prev) => prev.map((r, i) => (i === idx ? { ...r, purchased_mtr: val } : r)));
+                              }}
+                              placeholder="e.g. 500"
+                              className="w-full px-2.5 py-1.5 text-xs font-black rounded-xl border bg-white"
+                              style={{ borderColor: '#e5e7eb' }}
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Rate (₹/{item.unit})</label>
+                            <input
+                              type="number"
+                              step="any"
+                              min={0}
+                              value={item.rate_per_mtr}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFabBillItems((prev) => prev.map((r, i) => (i === idx ? { ...r, rate_per_mtr: val } : r)));
+                              }}
+                              placeholder="e.g. 76"
+                              className="w-full px-2.5 py-1.5 text-xs font-bold rounded-xl border bg-white"
+                              style={{ borderColor: '#e5e7eb' }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+                    <span className="font-bold text-emerald-900">Grand Bill Total ({fabBillItems.filter((i) => i.fabric_name.trim() && Number(i.purchased_mtr) > 0).length} valid items)</span>
+                    <span className="font-black text-emerald-700 text-sm">
+                      ₹{fabBillItems.reduce((s, r) => s + (Number(r.purchased_mtr) || 0) * (Number(r.rate_per_mtr) || 0), 0).toLocaleString('en-IN')}
+                    </span>
                   </div>
                 </div>
                 <div>
@@ -7134,6 +7331,83 @@ export default function ProductionPage() {
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        )}
+        {/* Receive Upcoming Fabric Modal (Edit Qty & Rate before saving to Stock) */}
+        {receiveUpcomingTarget && (
+          <div className="fixed inset-0 z-[225] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Receive Upcoming Fabric</div>
+                  <div className="text-[11px] text-sky-300">{receiveUpcomingTarget.fabric_name} · {receiveUpcomingTarget.supplier || 'Vendor'}</div>
+                </div>
+                <button onClick={() => setReceiveUpcomingTarget(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <form onSubmit={handleConfirmReceiveUpcoming} className="p-5 space-y-3.5 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Actual Qty ({receiveUpcomingTarget.unit || 'mtr'})</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={0.01}
+                      required
+                      value={recUpQty}
+                      onChange={(e) => setRecUpQty(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-black rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Actual Rate (₹/{receiveUpcomingTarget.unit || 'mtr'})</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={0}
+                      required
+                      value={recUpRate}
+                      onChange={(e) => setRecUpRate(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-bold rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-sky-50 border border-sky-200">
+                  <span className="font-bold text-sky-900">Confirmed Bill Total</span>
+                  <span className="font-black text-sky-700 text-sm">
+                    ₹{((Number(recUpQty) || 0) * (Number(recUpRate) || 0)).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Received Date</label>
+                  <input
+                    type="date"
+                    required
+                    value={recUpDate}
+                    onChange={(e) => setRecUpDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Notes</label>
+                  <input
+                    value={recUpNotes}
+                    onChange={(e) => setRecUpNotes(e.target.value)}
+                    placeholder="Bill #, weight slip, etc."
+                    className="w-full px-3 py-2 rounded-xl border"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setReceiveUpcomingTarget(null)} className="flex-1 py-2.5 rounded-xl border font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                  <button type="submit" disabled={isSavingRecUp} className="flex-1 py-2.5 rounded-xl text-white font-bold active:scale-95 transition disabled:opacity-60" style={{ background: 'linear-gradient(135deg,#0284c7,#0369a1)' }}>
+                    {isSavingRecUp ? 'Saving…' : '✓ Confirm & Move to Stock'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
