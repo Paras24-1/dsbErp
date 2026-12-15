@@ -3,11 +3,16 @@ import { readStore, writeStore } from '@/lib/storage';
 
 const KEY = 'jobwork:lots';
 const FILE = 'lots.json';
+const RECEIPTS_KEY = 'jobwork:receive_receipts';
+const RECEIPTS_FILE = 'receive_receipts.json';
 
 export async function GET() {
   try {
-    const lots = await readStore<any[]>(KEY, FILE, []);
-    return NextResponse.json({ success: true, lots });
+    const [lots, receive_receipts] = await Promise.all([
+      readStore<any[]>(KEY, FILE, []),
+      readStore<any[]>(RECEIPTS_KEY, RECEIPTS_FILE, []),
+    ]);
+    return NextResponse.json({ success: true, lots, receive_receipts });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -260,7 +265,28 @@ export async function PATCH(req: Request) {
     lots[idx] = lot;
     await writeStore(KEY, FILE, lots);
 
-    return NextResponse.json({ success: true, lot });
+    const receipts = await readStore<any[]>(RECEIPTS_KEY, RECEIPTS_FILE, []);
+    const nextSerial = receipts.reduce((max, r) => Math.max(max, Number(r.serial_no) || 0), 0) + 1;
+    const newReceipt = {
+      id: `REC-${String(nextSerial).padStart(3, '0')}`,
+      serial_no: nextSerial,
+      date: lot.received_date,
+      lot_no: lot.lot_no,
+      code: lot.code,
+      worker_id: lot.worker_id || '',
+      worker_name: lot.worker_name || '',
+      good_recd: addRecd,
+      rejection: addRej,
+      shortage: addShort,
+      remaining_pending: Math.max(0, given - totalAccounted),
+      location: loc,
+      notes: closure_note ? String(closure_note).trim() : '',
+      created_at: new Date().toISOString(),
+    };
+    receipts.push(newReceipt);
+    await writeStore(RECEIPTS_KEY, RECEIPTS_FILE, receipts);
+
+    return NextResponse.json({ success: true, lot, receipt: newReceipt });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

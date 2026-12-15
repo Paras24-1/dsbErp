@@ -481,7 +481,22 @@ export default function ProductionPage() {
 
   // Day Book Filters & Payment Parchi
   const [dayBookDate, setDayBookDate] = useState<string>('');
-  const [dayBookType, setDayBookType] = useState<'ALL' | 'PAYMENTS' | 'LOTS'>('ALL');
+  const [dayBookType, setDayBookType] = useState<'ALL' | 'PAYMENTS' | 'LOTS' | 'RECEIPTS'>('ALL');
+  const [receiveReceipts, setReceiveReceipts] = useState<Array<{
+    id: string;
+    serial_no?: number;
+    date: string;
+    lot_no: number;
+    code: string;
+    worker_id: string;
+    worker_name: string;
+    good_recd: number;
+    rejection: number;
+    shortage: number;
+    remaining_pending: number;
+    location?: string;
+    notes: string;
+  }>>([]);
   const [printParchi, setPrintParchi] = useState<PaymentItem | null>(null);
 
   // Product Master Modal
@@ -877,6 +892,7 @@ export default function ProductionPage() {
 
       if (lotsRes.success) {
         setLots(user?.role === 'contractor' ? (lotsRes.lots || []).filter(matchContractor) : lotsRes.lots);
+        setReceiveReceipts(lotsRes.receive_receipts || []);
       }
       if (workersRes.success) {
         const wList = workersRes.workers || [];
@@ -1488,8 +1504,8 @@ export default function ProductionPage() {
         if (short > 0) parts.push(`+${short} Short`);
         showToast(`Lot #${receiveLot.lot_no}: ${parts.join(', ')}`);
         const recDate = receiveDateInput || new Date().toISOString().slice(0, 10);
-        const receipt = {
-          id: `REC-${Date.now().toString().slice(-5)}`,
+        const receipt = json.receipt || {
+          id: `REC-${String(receiveReceipts.length + 1).padStart(3, '0')}`,
           date: recDate,
           lot_no: receiveLot.lot_no,
           code: receiveLot.code,
@@ -1600,8 +1616,8 @@ export default function ProductionPage() {
       const json = await res.json();
       if (json.success) {
         showToast(`Accepted ${dep.qty} pcs deposit on Lot #${lot.lot_no} (${dep.location})`);
-        setPrintReceiveReceipt({
-          id: `REC-${Date.now().toString().slice(-5)}`,
+        setPrintReceiveReceipt(json.receipt || {
+          id: `REC-${String(receiveReceipts.length + 1).padStart(3, '0')}`,
           date: dep.date || new Date().toISOString().slice(0, 10),
           lot_no: lot.lot_no,
           code: lot.code,
@@ -3661,8 +3677,8 @@ export default function ProductionPage() {
                     </button>
                   )}
                 </div>
-                <div className="flex gap-1.5 ml-auto">
-                  {(['ALL', 'PAYMENTS', 'LOTS'] as const).map((t) => (
+                <div className="flex flex-wrap gap-1.5 ml-auto">
+                  {(['ALL', 'RECEIPTS', 'PAYMENTS', 'LOTS'] as const).map((t) => (
                     <button
                       key={t}
                       onClick={() => setDayBookType(t)}
@@ -3673,7 +3689,7 @@ export default function ProductionPage() {
                         border: `1px solid ${dayBookType === t ? '#6366f1' : '#e5e7eb'}`,
                       }}
                     >
-                      {t === 'ALL' ? 'All Entries' : t === 'PAYMENTS' ? 'Payments Only' : 'Lots Issued Only'}
+                      {t === 'ALL' ? 'All Entries' : t === 'RECEIPTS' ? 'Receipt Series' : t === 'PAYMENTS' ? 'Payments Only' : 'Lots Issued Only'}
                     </button>
                   ))}
                 </div>
@@ -3812,6 +3828,76 @@ export default function ProductionPage() {
                               </td>
                             </tr>
                           ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Receiving Receipt Series (Serial-Wise) */}
+              {(dayBookType === 'ALL' || dayBookType === 'RECEIPTS') && (
+                <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                  <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: '#f3f4f6' }}>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">Receiving Receipt Series (Serial-Wise)</div>
+                      <div className="text-xs text-slate-400">REC-001, REC-002… chronological receiving receipts</div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-bold">
+                      {receiveReceipts.filter((r) => !dayBookDate || r.date === dayBookDate).length} Receipts
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Receipt No', 'Date', 'Lot #', 'Contractor', 'Design', 'Good Recd', 'Rej / Short', 'Pending', 'Location', 'Actions'].map((h) => (
+                            <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {receiveReceipts
+                          .filter((r) => !dayBookDate || r.date === dayBookDate)
+                          .slice()
+                          .sort((a, b) => (Number(a.serial_no) || 0) - (Number(b.serial_no) || 0))
+                          .map((r) => (
+                            <tr key={r.id} className="hover:bg-slate-50">
+                              <td className="px-4 py-2.5 font-mono font-black text-indigo-700 whitespace-nowrap">{r.id}</td>
+                              <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">{r.date}</td>
+                              <td className="px-4 py-2.5 font-mono font-bold">#{r.lot_no}</td>
+                              <td className="px-4 py-2.5 font-bold text-slate-800">{r.worker_name}</td>
+                              <td className="px-4 py-2.5 font-mono text-slate-600">{r.code}</td>
+                              <td className="px-4 py-2.5 font-black text-emerald-600">{r.good_recd} pcs</td>
+                              <td className="px-4 py-2.5 text-rose-600 font-semibold">
+                                {r.rejection > 0 || r.shortage > 0 ? `${r.rejection} / ${r.shortage}` : '—'}
+                              </td>
+                              <td className="px-4 py-2.5 font-bold text-amber-600">{r.remaining_pending} pcs</td>
+                              <td className="px-4 py-2.5 text-slate-600">{r.location || 'Warehouse'}</td>
+                              <td className="px-4 py-2.5 whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    onClick={() => setPrintReceiveReceipt(r)}
+                                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                                  >
+                                    Print / PDF
+                                  </button>
+                                  <button
+                                    onClick={() => sendReceiveWhatsApp(r)}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold"
+                                  >
+                                    WhatsApp
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        {receiveReceipts.filter((r) => !dayBookDate || r.date === dayBookDate).length === 0 && (
+                          <tr>
+                            <td colSpan={10} className="px-4 py-6 text-center text-slate-400">
+                              No serial receiving receipts recorded yet. Receive pieces on a lot to generate REC-001.
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
