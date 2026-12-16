@@ -121,8 +121,10 @@ export async function POST(req: Request) {
     }
 
     const payments = await readStore<any[]>(PAYMENTS_KEY, 'payments.json', []);
+    const nextSerial = payments.reduce((max, p) => Math.max(max, Number(p.serial_no) || 0), 0) + 1;
     const newPayment = {
-      id: `PAY-${Date.now().toString().slice(-5)}`,
+      id: `PAY-${String(nextSerial).padStart(3, '0')}`,
+      serial_no: nextSerial,
       date: body.date || new Date().toISOString().slice(0, 10),
       worker_id: body.worker_id,
       worker_name: body.worker_name,

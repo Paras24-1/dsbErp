@@ -174,8 +174,13 @@ export async function POST(req: Request) {
     if (action === 'add_payment') {
       // Manual credit entry into Party Account (UPI, Cash, Cheque, Bilty clearance)
       const payment = body.payment;
+      const nextSerial = (data.accounting_ledger || []).reduce(
+        (max: number, t: any) => Math.max(max, Number(t.serial_no) || 0),
+        0
+      ) + 1;
       const ledgerEntry = {
-        id: `TXN-${Date.now().toString().slice(-4)}`,
+        id: `TXN-${String(nextSerial).padStart(3, '0')}`,
+        serial_no: nextSerial,
         date: payment.date || new Date().toISOString().slice(0, 10),
         party_name: payment.party_name,
         type: 'PAYMENT_RECEIVED',

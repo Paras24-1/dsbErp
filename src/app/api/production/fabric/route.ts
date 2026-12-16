@@ -196,8 +196,10 @@ export async function POST(req: Request) {
 
     if (body.action === 'pay_fabric') {
       const fabricPayments = await readStore<any[]>(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, []);
+      const nextSerial = fabricPayments.reduce((max, p) => Math.max(max, Number(p.serial_no) || 0), 0) + 1;
       const newPay = {
-        id: `FPAY-${Date.now().toString().slice(-5)}`,
+        id: `FPAY-${String(nextSerial).padStart(3, '0')}`,
+        serial_no: nextSerial,
         date: body.date || new Date().toISOString().slice(0, 10),
         fabric_id: body.fabric_id || '',
         fabric_name: body.fabric_name || 'Fabric Purchase',
