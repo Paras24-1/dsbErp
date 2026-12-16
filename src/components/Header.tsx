@@ -157,8 +157,9 @@ export default function Header() {
                   <span className="text-[10px] font-black uppercase text-slate-700">
                     {role === 'owner' ? '👑 Owner' : '👔 Manager'}
                   </span>
-                  <button onClick={logout} title="Lock ERP" className="text-slate-400 hover:text-rose-500 transition">
+                  <button onClick={logout} title="Sign Out" className="text-slate-400 hover:text-rose-500 transition flex items-center gap-1 text-[10px] font-bold">
                     <LogOut className="w-3.5 h-3.5" />
+                    <span>Sign Out</span>
                   </button>
                 </div>
               </div>
@@ -168,8 +169,8 @@ export default function Header() {
                 className="flex items-center gap-1.5 ml-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition hover:bg-slate-50 whitespace-nowrap"
                 style={{ borderColor: '#e5e7eb', color: '#6b7280' }}
               >
-                <Lock className="w-3.5 h-3.5 flex-shrink-0" />
-                Staff Login
+                <ShieldCheck className="w-3.5 h-3.5 flex-shrink-0" />
+                Sign In
               </button>
             )}
           </nav>
@@ -244,7 +245,7 @@ export default function Header() {
                       Internal ERP ({role === 'owner' ? 'Owner' : 'Manager'})
                     </span>
                     <button onClick={() => { logout(); setMobileMenuOpen(false); }} className="flex items-center gap-1 text-xs text-rose-500 font-bold">
-                      <LogOut className="w-3.5 h-3.5" /> Lock
+                      <LogOut className="w-3.5 h-3.5" /> Sign Out
                     </button>
                   </div>
                   {[
@@ -263,7 +264,7 @@ export default function Header() {
                   onClick={() => { setMobileMenuOpen(false); openAuthModal(); }}
                   className="w-full flex items-center gap-2 py-2.5 px-3 rounded-xl text-sm font-bold text-slate-700 hover:bg-slate-100 transition"
                 >
-                  <Lock className="w-4 h-4 text-slate-400" /> Staff / ERP Login
+                  <ShieldCheck className="w-4 h-4 text-slate-400" /> Sign In
                 </button>
               )}
             </div>

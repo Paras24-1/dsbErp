@@ -110,11 +110,11 @@ export default function ErpGate({
           {/* Header */}
           <div className="text-center space-y-2 mb-6">
             <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 mb-2">
-              <Lock className="w-7 h-7" />
+              <ShieldCheck className="w-7 h-7" />
             </div>
             <div className="flex items-center justify-center space-x-2">
               <span className="text-xs font-black uppercase tracking-widest text-amber-400 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/20">
-                Staff & Owner Access Only
+                User Sign In
               </span>
             </div>
             <h1 className="text-2xl font-black tracking-tight text-white">
@@ -309,13 +309,10 @@ export default function ErpGate({
           </p>
           <div className="pt-4 flex flex-col space-y-2">
             <button
-              onClick={() => {
-                logout();
-                attemptLogin('1984');
-              }}
+              onClick={() => logout()}
               className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 rounded-xl text-xs transition"
             >
-              Switch to Owner Login (PIN 1984)
+              Sign Out &amp; Switch Account
             </button>
             <Link
               href="/production"
@@ -386,15 +383,15 @@ export default function ErpGate({
             )}
           </div>
 
-          {/* Exit / Lock Button */}
+          {/* Sign Out Button */}
           <div className="flex items-center space-x-2 flex-shrink-0">
             <button
               onClick={logout}
-              className="flex items-center space-x-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2 sm:px-2.5 py-1 rounded-md font-bold transition"
-              title="Lock ERP session"
+              className="flex items-center space-x-1 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-2.5 py-1 rounded-md font-bold transition"
+              title="Sign out of your account"
             >
               <LogOut className="w-3 h-3" />
-              <span>Lock</span>
+              <span>Sign Out</span>
             </button>
           </div>
         </div>
