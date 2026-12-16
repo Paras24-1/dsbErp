@@ -1,8 +1,23 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { readStore, writeStore } from '@/lib/storage';
 
 const KEY = 'jobwork:users';
 const FILE = 'users.json';
+
+function hashPassword(pw: string) {
+  return crypto.createHash('sha256').update(`jobwork-erp:${pw}`).digest('hex');
+}
+
+function sanitizeUser(u: any) {
+  const { passwordHash, password, ...rest } = u;
+  return {
+    ...rest,
+    email: u.email || '',
+    hasPassword: Boolean(passwordHash || password),
+    allowedSections: Array.isArray(u.allowedSections) ? u.allowedSections : undefined,
+  };
+}
 
 const DEFAULT_OWNER = [
   {
@@ -29,7 +44,7 @@ async function getUsers() {
 export async function GET() {
   try {
     const users = await getUsers();
-    return NextResponse.json({ success: true, users });
+    return NextResponse.json({ success: true, users: users.map(sanitizeUser) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -40,29 +55,49 @@ export async function POST(req: Request) {
     const body = await req.json();
     const users = await getUsers();
     const cleanPin = String(body.pin || '').trim();
+    const cleanEmail = String(body.email || '').trim().toLowerCase();
+    const cleanPassword = String(body.password || '').trim();
 
-    if (!cleanPin || cleanPin.length < 4) {
+    if (!cleanPin && (!cleanEmail || !cleanPassword)) {
+      return NextResponse.json(
+        { success: false, error: 'Provide either a 4+ digit PIN or Email + Password' },
+        { status: 400 }
+      );
+    }
+    if (cleanPin && cleanPin.length < 4) {
       return NextResponse.json({ success: false, error: 'PIN must be at least 4 digits' }, { status: 400 });
     }
-    if (users.some((u: any) => String(u.pin) === cleanPin)) {
+    if (cleanPin && users.some((u: any) => u.pin && String(u.pin) === cleanPin)) {
       return NextResponse.json({ success: false, error: 'This PIN is already assigned to another user' }, { status: 400 });
+    }
+    if (cleanEmail && !cleanPassword) {
+      return NextResponse.json({ success: false, error: 'Password is required when Email is set' }, { status: 400 });
+    }
+    if (cleanPassword && cleanPassword.length < 4) {
+      return NextResponse.json({ success: false, error: 'Password must be at least 4 characters' }, { status: 400 });
+    }
+    if (cleanEmail && users.some((u: any) => u.email && String(u.email).toLowerCase() === cleanEmail)) {
+      return NextResponse.json({ success: false, error: 'This Email is already assigned to another user' }, { status: 400 });
     }
 
     const role = body.role === 'owner' ? 'owner' : body.role === 'staff' ? 'staff' : 'manager';
-    const newUser = {
+    const newUser: any = {
       id: `USR-${Date.now().toString().slice(-5)}`,
       name: (body.name || 'Staff User').trim(),
+      email: cleanEmail || undefined,
+      passwordHash: cleanPassword ? hashPassword(cleanPassword) : undefined,
       role,
-      pin: cleanPin,
+      pin: cleanPin || undefined,
       canEdit: role === 'owner' ? true : Boolean(body.canEdit),
       canDelete: role === 'owner' ? true : Boolean(body.canDelete),
       canPay: role === 'owner' ? true : Boolean(body.canPay),
+      allowedSections: role === 'owner' ? undefined : Array.isArray(body.allowedSections) ? body.allowedSections : undefined,
       active: true,
     };
 
     users.push(newUser);
     await writeStore(KEY, FILE, users);
-    return NextResponse.json({ success: true, user: newUser });
+    return NextResponse.json({ success: true, user: sanitizeUser(newUser) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -79,11 +114,18 @@ export async function PATCH(req: Request) {
 
     if (body.pin !== undefined) {
       const cleanPin = String(body.pin).trim();
-      if (cleanPin.length < 4) {
+      if (cleanPin && cleanPin.length < 4) {
         return NextResponse.json({ success: false, error: 'PIN must be at least 4 digits' }, { status: 400 });
       }
-      if (users.some((u: any) => u.id !== body.id && String(u.pin) === cleanPin)) {
+      if (cleanPin && users.some((u: any) => u.id !== body.id && u.pin && String(u.pin) === cleanPin)) {
         return NextResponse.json({ success: false, error: 'PIN already used by another user' }, { status: 400 });
+      }
+    }
+
+    if (body.email !== undefined) {
+      const cleanEmail = String(body.email).trim().toLowerCase();
+      if (cleanEmail && users.some((u: any) => u.id !== body.id && u.email && String(u.email).toLowerCase() === cleanEmail)) {
+        return NextResponse.json({ success: false, error: 'Email already used by another user' }, { status: 400 });
       }
     }
 
@@ -98,19 +140,42 @@ export async function PATCH(req: Request) {
       }
     }
 
+    const nextPin = body.pin !== undefined ? String(body.pin).trim() || undefined : users[idx].pin;
+    const nextEmail = body.email !== undefined ? String(body.email).trim().toLowerCase() || undefined : users[idx].email;
+    const nextPassword = body.password && String(body.password).trim() ? String(body.password).trim() : '';
+    if (nextPassword && nextPassword.length < 4) {
+      return NextResponse.json({ success: false, error: 'Password must be at least 4 characters' }, { status: 400 });
+    }
+    const nextPasswordHash = nextPassword ? hashPassword(nextPassword) : users[idx].passwordHash;
+
+    if (!nextPin && (!nextEmail || !nextPasswordHash)) {
+      return NextResponse.json(
+        { success: false, error: 'User must keep either a PIN or Email + Password' },
+        { status: 400 }
+      );
+    }
+
     users[idx] = {
       ...users[idx],
       name: body.name !== undefined ? String(body.name).trim() : users[idx].name,
+      email: nextEmail,
+      passwordHash: nextPasswordHash,
       role: nextRole,
-      pin: body.pin !== undefined ? String(body.pin).trim() : users[idx].pin,
+      pin: nextPin,
       canEdit: nextRole === 'owner' ? true : body.canEdit !== undefined ? Boolean(body.canEdit) : users[idx].canEdit,
       canDelete: nextRole === 'owner' ? true : body.canDelete !== undefined ? Boolean(body.canDelete) : users[idx].canDelete,
       canPay: nextRole === 'owner' ? true : body.canPay !== undefined ? Boolean(body.canPay) : users[idx].canPay,
+      allowedSections:
+        nextRole === 'owner'
+          ? undefined
+          : body.allowedSections !== undefined
+          ? (Array.isArray(body.allowedSections) ? body.allowedSections : undefined)
+          : users[idx].allowedSections,
       active: nextActive,
     };
 
     await writeStore(KEY, FILE, users);
-    return NextResponse.json({ success: true, user: users[idx] });
+    return NextResponse.json({ success: true, user: sanitizeUser(users[idx]) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }

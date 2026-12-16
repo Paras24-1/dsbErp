@@ -17,7 +17,10 @@ import {
   LogOut, 
   UserCheck,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  Mail,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 
 interface ErpGateProps {
@@ -33,8 +36,13 @@ export default function ErpGate({
   pageTitle,
   pageSubtitle
 }: ErpGateProps) {
-  const { isAuthenticated, role, user, loginWithPin, logout } = useAuth();
+  const { isAuthenticated, role, user, loginWithPin, loginWithCredentials, logout } = useAuth();
+  const [loginMode, setLoginMode] = useState<'pin' | 'email'>('pin');
   const [pin, setPin] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [shake, setShake] = useState(false);
 
@@ -68,6 +76,26 @@ export default function ErpGate({
       setPin('');
     } else {
       setErrorMsg('');
+    }
+  };
+
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!emailInput.trim() || !passwordInput) {
+      setErrorMsg('Enter both email and password');
+      return;
+    }
+    setIsLoggingIn(true);
+    setErrorMsg('');
+    try {
+      const res = await loginWithCredentials(emailInput, passwordInput);
+      if (!res.success) {
+        setErrorMsg(res.error || 'Invalid email or password');
+        setShake(true);
+        setTimeout(() => setShake(false), 500);
+      }
+    } finally {
+      setIsLoggingIn(false);
     }
   };
 
@@ -106,61 +134,150 @@ export default function ErpGate({
             </div>
           </div>
 
-          {/* PIN Input Display */}
-          <div className={`mb-6 ${shake ? 'animate-bounce' : ''}`}>
-            <div className="flex justify-center space-x-3 mb-2">
-              {[0, 1, 2, 3].map((idx) => (
-                <div
-                  key={idx}
-                  className={`w-12 h-14 rounded-xl border-2 flex items-center justify-center text-2xl font-mono font-bold transition-all ${
-                    pin.length > idx
-                      ? 'border-amber-500 bg-amber-500/20 text-amber-400 scale-105'
-                      : 'border-slate-800 bg-slate-900/60 text-slate-600'
-                  }`}
-                >
-                  {pin.length > idx ? '●' : ''}
+          {/* Login Mode Switcher: PIN vs Email & Password */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-900 border border-slate-800 mb-5">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode('pin');
+                setErrorMsg('');
+              }}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                loginMode === 'pin'
+                  ? 'bg-amber-500 text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              PIN Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode('email');
+                setErrorMsg('');
+              }}
+              className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                loginMode === 'email'
+                  ? 'bg-amber-500 text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Email &amp; Password
+            </button>
+          </div>
+
+          {loginMode === 'pin' ? (
+            <>
+              {/* PIN Input Display */}
+              <div className={`mb-6 ${shake ? 'animate-bounce' : ''}`}>
+                <div className="flex justify-center space-x-3 mb-2">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div
+                      key={idx}
+                      className={`w-12 h-14 rounded-xl border-2 flex items-center justify-center text-2xl font-mono font-bold transition-all ${
+                        pin.length > idx
+                          ? 'border-amber-500 bg-amber-500/20 text-amber-400 scale-105'
+                          : 'border-slate-800 bg-slate-900/60 text-slate-600'
+                      }`}
+                    >
+                      {pin.length > idx ? '●' : ''}
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
 
-            {errorMsg && (
-              <p className="text-center text-xs text-rose-400 font-semibold mt-2 flex items-center justify-center space-x-1">
-                <AlertTriangle className="w-3.5 h-3.5 mr-1" />
-                <span>{errorMsg}</span>
-              </p>
-            )}
-          </div>
+                {errorMsg && (
+                  <p className="text-center text-xs text-rose-400 font-semibold mt-2 flex items-center justify-center space-x-1">
+                    <AlertTriangle className="w-3.5 h-3.5 mr-1" />
+                    <span>{errorMsg}</span>
+                  </p>
+                )}
+              </div>
 
-          {/* Numeric Keypad */}
-          <div className="grid grid-cols-3 gap-2.5 max-w-[280px] mx-auto mb-6">
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+              {/* Numeric Keypad */}
+              <div className="grid grid-cols-3 gap-2.5 max-w-[280px] mx-auto mb-6">
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                  <button
+                    key={digit}
+                    onClick={() => handleDigitClick(digit)}
+                    className="h-12 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-800 text-lg font-bold text-slate-200 transition"
+                  >
+                    {digit}
+                  </button>
+                ))}
+                <button
+                  onClick={handleClear}
+                  className="h-12 rounded-xl bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-400 transition"
+                >
+                  CLEAR
+                </button>
+                <button
+                  onClick={() => handleDigitClick('0')}
+                  className="h-12 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-800 text-lg font-bold text-slate-200 transition"
+                >
+                  0
+                </button>
+                <button
+                  onClick={handleBackspace}
+                  className="h-12 rounded-xl bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-400 transition"
+                >
+                  ⌫
+                </button>
+              </div>
+            </>
+          ) : (
+            <form onSubmit={handleEmailLogin} className={`space-y-4 mb-6 ${shake ? 'animate-bounce' : ''}`}>
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5 block">
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="manager@company.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 focus:border-amber-500 outline-none text-sm text-white placeholder-slate-500"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1.5 block">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="Enter password"
+                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-900 border border-slate-800 focus:border-amber-500 outline-none text-sm text-white placeholder-slate-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((s) => !s)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  >
+                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              {errorMsg && (
+                <p className="text-center text-xs text-rose-400 font-semibold flex items-center justify-center space-x-1">
+                  <AlertTriangle className="w-3.5 h-3.5 mr-1" />
+                  <span>{errorMsg}</span>
+                </p>
+              )}
               <button
-                key={digit}
-                onClick={() => handleDigitClick(digit)}
-                className="h-12 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-800 text-lg font-bold text-slate-200 transition"
+                type="submit"
+                disabled={isLoggingIn}
+                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm transition disabled:opacity-60"
               >
-                {digit}
+                {isLoggingIn ? 'Signing In…' : 'Sign In with Email'}
               </button>
-            ))}
-            <button
-              onClick={handleClear}
-              className="h-12 rounded-xl bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-400 transition"
-            >
-              CLEAR
-            </button>
-            <button
-              onClick={() => handleDigitClick('0')}
-              className="h-12 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-amber-500 active:text-slate-950 border border-slate-800 text-lg font-bold text-slate-200 transition"
-            >
-              0
-            </button>
-            <button
-              onClick={handleBackspace}
-              className="h-12 rounded-xl bg-slate-900/60 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-400 transition"
-            >
-              ⌫
-            </button>
-          </div>
+            </form>
+          )}
 
           {/* Back to Public Showroom */}
           <div className="mt-6 text-center">

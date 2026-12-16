@@ -7,6 +7,7 @@ export type UserRole = 'owner' | 'manager' | 'staff' | 'contractor' | null;
 export interface AuthUser {
   id?: string;
   name: string;
+  email?: string;
   role: 'owner' | 'manager' | 'staff' | 'contractor';
   title: string;
   contractorId?: string;
@@ -14,6 +15,7 @@ export interface AuthUser {
   canEdit: boolean;
   canDelete: boolean;
   canPay: boolean;
+  allowedSections?: string[];
   loginTime: string;
 }
 
@@ -25,6 +27,7 @@ interface AuthContextType {
   canDelete: boolean;
   canPay: boolean;
   loginWithPin: (pin: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
+  loginWithCredentials: (email: string, password: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
   logout: () => void;
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
@@ -80,6 +83,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const loginWithCredentials = async (
+    email: string,
+    password: string
+  ): Promise<{ success: boolean; error?: string; role?: UserRole }> => {
+    try {
+      const res = await fetch('/api/production/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const json = await res.json();
+      if (json.success && json.user) {
+        setUser(json.user);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(json.user));
+        return { success: true, role: json.user.role };
+      }
+      return { success: false, error: json.error || 'Invalid email or password' };
+    } catch {
+      return { success: false, error: 'Connection error while signing in' };
+    }
+  };
+
   const logout = () => {
     setUser(null);
     try {
@@ -105,6 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canDelete,
         canPay,
         loginWithPin,
+        loginWithCredentials,
         logout,
         isAuthModalOpen,
         openAuthModal: () => setIsAuthModalOpen(true),

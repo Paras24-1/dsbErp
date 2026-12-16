@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { readStore, writeStore } from '@/lib/storage';
 
 const KEY = 'jobwork:users';
 const FILE = 'users.json';
+
+function hashPassword(pw: string) {
+  return crypto.createHash('sha256').update(`jobwork-erp:${pw}`).digest('hex');
+}
 
 const DEFAULT_OWNER = [
   {
@@ -19,15 +24,37 @@ const DEFAULT_OWNER = [
 
 export async function POST(req: Request) {
   try {
-    const { pin } = await req.json();
+    const { pin, email, password } = await req.json();
     const cleanPin = String(pin || '').trim();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPassword = String(password || '').trim();
+
     let users = await readStore<any[]>(KEY, FILE, DEFAULT_OWNER);
     if (!Array.isArray(users) || users.length === 0) {
       users = DEFAULT_OWNER;
       await writeStore(KEY, FILE, DEFAULT_OWNER);
     }
 
-    const matched = users.find((u: any) => String(u.pin) === cleanPin);
+    let matched: any = null;
+    if (cleanEmail) {
+      if (!cleanPassword) {
+        return NextResponse.json({ success: false, error: 'Please enter your password.' }, { status: 400 });
+      }
+      const candidate = users.find((u: any) => u.email && String(u.email).toLowerCase() === cleanEmail);
+      if (!candidate) {
+        return NextResponse.json({ success: false, error: 'Invalid email or password.' }, { status: 401 });
+      }
+      const pwOk =
+        (candidate.passwordHash && candidate.passwordHash === hashPassword(cleanPassword)) ||
+        (candidate.password && String(candidate.password) === cleanPassword);
+      if (!pwOk) {
+        return NextResponse.json({ success: false, error: 'Invalid email or password.' }, { status: 401 });
+      }
+      matched = candidate;
+    } else {
+      matched = cleanPin ? users.find((u: any) => u.pin && String(u.pin) === cleanPin) : null;
+    }
+
     if (matched) {
       if (matched.active === false) {
         return NextResponse.json({ success: false, error: 'This user account has been disabled by the Owner.' }, { status: 403 });
@@ -45,14 +72,20 @@ export async function POST(req: Request) {
         user: {
           id: matched.id,
           name: matched.name,
+          email: matched.email || undefined,
           role: matched.role,
           title: roleLabel,
           canEdit: matched.role === 'owner' ? true : Boolean(matched.canEdit),
           canDelete: matched.role === 'owner' ? true : Boolean(matched.canDelete),
           canPay: matched.role === 'owner' ? true : Boolean(matched.canPay),
+          allowedSections: matched.role === 'owner' ? undefined : Array.isArray(matched.allowedSections) ? matched.allowedSections : undefined,
           loginTime: new Date().toISOString(),
         },
       });
+    }
+
+    if (cleanEmail) {
+      return NextResponse.json({ success: false, error: 'Invalid email or password.' }, { status: 401 });
     }
 
     // Check Contractors (View-Only Portal by Contractor PIN)

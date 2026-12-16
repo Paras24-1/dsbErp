@@ -173,13 +173,31 @@ interface CustomProduct {
 interface ErpUser {
   id: string;
   name: string;
+  email?: string;
+  hasPassword?: boolean;
   role: 'owner' | 'manager' | 'staff';
   pin: string;
   canEdit: boolean;
   canDelete: boolean;
   canPay: boolean;
+  allowedSections?: string[];
   active: boolean;
 }
+
+const ALL_SECTION_IDS = [
+  'overview',
+  'list',
+  'lot_register',
+  'kanban',
+  'wages',
+  'daybook',
+  'fabric',
+  'warehouse',
+  'products',
+  'scanner',
+  'analytics',
+  'assistant',
+];
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: Gauge },
@@ -472,11 +490,14 @@ export default function ProductionPage() {
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<ErpUser | null>(null);
   const [usrName, setUsrName] = useState('');
+  const [usrEmail, setUsrEmail] = useState('');
+  const [usrPassword, setUsrPassword] = useState('');
   const [usrRole, setUsrRole] = useState<'owner' | 'manager' | 'staff'>('manager');
   const [usrPin, setUsrPin] = useState('');
   const [usrCanEdit, setUsrCanEdit] = useState(true);
   const [usrCanDelete, setUsrCanDelete] = useState(false);
   const [usrCanPay, setUsrCanPay] = useState(true);
+  const [usrSections, setUsrSections] = useState<string[]>(ALL_SECTION_IDS);
   const [showPins, setShowPins] = useState(false);
 
   // Day Book Filters & Payment Parchi
@@ -925,11 +946,14 @@ export default function ProductionPage() {
   const openAddUser = () => {
     setEditingUser(null);
     setUsrName('');
+    setUsrEmail('');
+    setUsrPassword('');
     setUsrRole('manager');
     setUsrPin('');
     setUsrCanEdit(true);
     setUsrCanDelete(false);
     setUsrCanPay(true);
+    setUsrSections(ALL_SECTION_IDS);
     setShowUserModal(true);
   };
 
@@ -937,18 +961,36 @@ export default function ProductionPage() {
     requireActionPassword(`Edit User: ${u.name}`, () => {
       setEditingUser(u);
       setUsrName(u.name);
+      setUsrEmail(u.email || '');
+      setUsrPassword('');
       setUsrRole(u.role);
-      setUsrPin(u.pin);
+      setUsrPin(u.pin || '');
       setUsrCanEdit(u.canEdit);
       setUsrCanDelete(u.canDelete);
       setUsrCanPay(u.canPay);
+      setUsrSections(Array.isArray(u.allowedSections) && u.allowedSections.length > 0 ? u.allowedSections : ALL_SECTION_IDS);
       setShowUserModal(true);
     });
   };
 
   const handleSaveUser = async () => {
-    if (!usrName.trim() || usrPin.trim().length < 4) {
-      showToast('Enter name and a 4-digit PIN');
+    const cleanPin = usrPin.trim();
+    const cleanEmail = usrEmail.trim();
+    const cleanPassword = usrPassword.trim();
+    if (!usrName.trim()) {
+      showToast('Enter user name');
+      return;
+    }
+    if (!cleanPin && (!cleanEmail || (!cleanPassword && !editingUser?.hasPassword))) {
+      showToast('Enter either a 4+ digit PIN or Email + Password');
+      return;
+    }
+    if (cleanPin && cleanPin.length < 4) {
+      showToast('PIN must be at least 4 digits');
+      return;
+    }
+    if (cleanEmail && !cleanPassword && !editingUser?.hasPassword) {
+      showToast('Enter a password (min 4 chars) for email login');
       return;
     }
     setIsSavingUser(true);
@@ -956,11 +998,14 @@ export default function ProductionPage() {
       const payload = {
         ...(editingUser ? { id: editingUser.id } : {}),
         name: usrName.trim(),
+        email: cleanEmail,
+        ...(cleanPassword ? { password: cleanPassword } : {}),
         role: usrRole,
-        pin: usrPin.trim(),
+        pin: cleanPin,
         canEdit: usrRole === 'owner' ? true : usrCanEdit,
         canDelete: usrRole === 'owner' ? true : usrCanDelete,
         canPay: usrRole === 'owner' ? true : usrCanPay,
+        allowedSections: usrRole === 'owner' ? undefined : usrSections,
       };
       const res = await fetch('/api/production/users', {
         method: editingUser ? 'PATCH' : 'POST',
@@ -970,7 +1015,7 @@ export default function ProductionPage() {
       const json = await res.json();
       if (json.success) {
         setShowUserModal(false);
-        showToast(editingUser ? `Updated user ${payload.name}` : `Added user ${payload.name} (PIN: ${payload.pin})`);
+        showToast(editingUser ? `Updated user ${payload.name}` : `Added user ${payload.name}`);
         await fetchData();
       } else {
         showToast(json.error || 'Could not save user');
@@ -2258,7 +2303,11 @@ export default function ProductionPage() {
             )}
             {NAV_ITEMS.filter((item) => {
               if (isContractor) return ['overview', 'list', 'wages'].includes(item.id);
-              return !(item as any).ownerOnly || role === 'owner';
+              if ((item as any).ownerOnly) return role === 'owner';
+              if (role !== 'owner' && Array.isArray(user?.allowedSections) && user.allowedSections.length > 0) {
+                return user.allowedSections.includes(item.id);
+              }
+              return true;
             }).map((item) => {
               const isActive = activeView === item.id;
               const Icon = item.icon;
@@ -5288,7 +5337,7 @@ export default function ProductionPage() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr style={{ background: '#f9fafb' }}>
-                        {['User', 'Role', 'PIN', 'Permissions', 'Status', 'Actions'].map((h) => (
+                        {['User', 'Role', 'Login (Email / PIN)', 'Permissions & Access', 'Status', 'Actions'].map((h) => (
                           <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase tracking-wider" style={{ fontSize: 10 }}>{h}</th>
                         ))}
                       </tr>
@@ -5311,8 +5360,15 @@ export default function ProductionPage() {
                               {u.role}
                             </span>
                           </td>
-                          <td className="px-4 py-3 font-mono font-bold text-slate-700">
-                            {showPins ? u.pin : '••••'}
+                          <td className="px-4 py-3 text-slate-700 space-y-0.5">
+                            {u.email ? (
+                              <div className="text-[11px] font-semibold text-indigo-700">{u.email}</div>
+                            ) : (
+                              <div className="text-[10px] text-slate-400">No email login</div>
+                            )}
+                            <div className="font-mono font-bold text-xs">
+                              PIN: {u.pin ? (showPins ? u.pin : '••••') : '—'}
+                            </div>
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex flex-wrap gap-1">
@@ -5327,6 +5383,11 @@ export default function ProductionPage() {
                               )}
                               {u.role !== 'owner' && !u.canEdit && !u.canDelete && !u.canPay && (
                                 <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500">Issue &amp; Receive Only</span>
+                              )}
+                              {u.role !== 'owner' && Array.isArray(u.allowedSections) && (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700">
+                                  {u.allowedSections.length}/{ALL_SECTION_IDS.length} Tabs
+                                </span>
                               )}
                             </div>
                           </td>
@@ -7119,23 +7180,35 @@ export default function ProductionPage() {
         {/* Add / Edit User Modal (Owner Only) */}
         {showUserModal && (
           <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-md rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
-              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+            <div className="w-full max-w-lg rounded-2xl border overflow-hidden bg-white shadow-2xl max-h-[90vh] flex flex-col" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between shrink-0" style={{ background: '#0a0e1a' }}>
                 <div>
                   <div className="text-sm font-bold text-white">{editingUser ? `Edit User — ${editingUser.name}` : 'Add Staff / Manager User'}</div>
-                  <div className="text-[11px] text-indigo-300">Set PIN login &amp; Edit / Delete / Payment access</div>
+                  <div className="text-[11px] text-indigo-300">Set Email + Password, PIN login &amp; Section Access</div>
                 </div>
                 <button onClick={() => setShowUserModal(false)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
               </div>
-              <div className="p-5 space-y-4">
+              <div className="p-5 space-y-4 overflow-y-auto">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">User Name</label>
                     <input value={usrName} onChange={(e) => setUsrName(e.target.value)} placeholder="e.g. Amit Manager" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">4-Digit PIN</label>
-                    <input value={usrPin} onChange={(e) => setUsrPin(e.target.value)} maxLength={8} placeholder="e.g. 2004" className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Quick PIN (4–8 digits)</label>
+                    <input value={usrPin} onChange={(e) => setUsrPin(e.target.value)} maxLength={8} placeholder="e.g. 2004 (or leave blank)" className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Email Login (Optional)</label>
+                    <input type="email" value={usrEmail} onChange={(e) => setUsrEmail(e.target.value)} placeholder="amit@factory.com" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">
+                      {editingUser?.hasPassword ? 'New Password (blank = keep)' : 'Password (min 4 chars)'}
+                    </label>
+                    <input type="password" value={usrPassword} onChange={(e) => setUsrPassword(e.target.value)} placeholder={editingUser?.hasPassword ? '••••••' : 'Set password'} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
                   </div>
                 </div>
                 <div>
@@ -7169,19 +7242,56 @@ export default function ProductionPage() {
                 </div>
 
                 {usrRole !== 'owner' && (
-                  <div className="p-3.5 rounded-xl bg-slate-50 border space-y-2.5" style={{ borderColor: '#e5e7eb' }}>
-                    <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Permissions</div>
-                    {[
-                      { label: 'Can Edit (Products & Masters)', val: usrCanEdit, set: setUsrCanEdit },
-                      { label: 'Can Delete (Lots, Products, Payments)', val: usrCanDelete, set: setUsrCanDelete },
-                      { label: 'Can Pay Contractors (Record Payments)', val: usrCanPay, set: setUsrCanPay },
-                    ].map((perm, idx) => (
-                      <label key={idx} className="flex items-center justify-between text-xs font-medium text-slate-700 cursor-pointer">
-                        <span>{perm.label}</span>
-                        <input type="checkbox" checked={perm.val} onChange={(e) => perm.set(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
-                      </label>
-                    ))}
-                  </div>
+                  <>
+                    <div className="p-3.5 rounded-xl bg-slate-50 border space-y-2.5" style={{ borderColor: '#e5e7eb' }}>
+                      <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Action Permissions</div>
+                      {[
+                        { label: 'Can Edit (Products & Masters)', val: usrCanEdit, set: setUsrCanEdit },
+                        { label: 'Can Delete (Lots, Products, Payments)', val: usrCanDelete, set: setUsrCanDelete },
+                        { label: 'Can Pay Contractors (Record Payments)', val: usrCanPay, set: setUsrCanPay },
+                      ].map((perm, idx) => (
+                        <label key={idx} className="flex items-center justify-between text-xs font-medium text-slate-700 cursor-pointer">
+                          <span>{perm.label}</span>
+                          <input type="checkbox" checked={perm.val} onChange={(e) => perm.set(e.target.checked)} className="w-4 h-4 accent-indigo-600" />
+                        </label>
+                      ))}
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-slate-50 border space-y-2" style={{ borderColor: '#e5e7eb' }}>
+                      <div className="flex items-center justify-between">
+                        <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Allowed Dashboard Tabs</div>
+                        <button
+                          type="button"
+                          onClick={() => setUsrSections(usrSections.length === ALL_SECTION_IDS.length ? ['overview', 'list'] : ALL_SECTION_IDS)}
+                          className="text-[10px] font-bold text-indigo-600 hover:underline"
+                        >
+                          {usrSections.length === ALL_SECTION_IDS.length ? 'Select Minimal' : 'Select All'}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {NAV_ITEMS.filter((n) => !(n as any).ownerOnly).map((n) => {
+                          const checked = usrSections.includes(n.id);
+                          return (
+                            <label key={n.id} className="flex items-center gap-2 text-[11px] font-medium text-slate-700 cursor-pointer py-0.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setUsrSections((prev) => Array.from(new Set([...prev, n.id])));
+                                  } else {
+                                    setUsrSections((prev) => prev.filter((id) => id !== n.id));
+                                  }
+                                }}
+                                className="w-3.5 h-3.5 accent-indigo-600"
+                              />
+                              <span className="truncate">{n.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
                 )}
 
                 <div className="flex gap-3 pt-1">
