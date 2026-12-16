@@ -178,8 +178,10 @@ export async function POST(req: Request) {
 
       const rate = Number(fab.rate_per_mtr) || 0;
       const grAmount = body.gr_amount !== undefined && Number(body.gr_amount) > 0 ? Number(body.gr_amount) : grQty * rate;
+      const nextGrSerial = fabricGrs.reduce((max, g) => Math.max(max, Number(g.serial_no) || 0), 0) + 1;
       const newGr = {
-        id: `FGR-${Date.now().toString().slice(-5)}`,
+        id: `FGR-${String(nextGrSerial).padStart(3, '0')}`,
+        serial_no: nextGrSerial,
         date: body.date || new Date().toISOString().slice(0, 10),
         fabric_id: fab.id,
         fabric_name: fab.fabric_name,

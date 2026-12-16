@@ -417,7 +417,12 @@ export default function DispatchPortalPage() {
 
     const matchedParty = parties.find((p) => p.name.toLowerCase() === partyName.toLowerCase());
     const amount = qty * rate;
-    const challanId = `CH-${Date.now().toString().slice(-4)}`;
+    const nextChallanNo = challans.reduce((max, c: any) => {
+      const m = /^CH-(\d+)$/.exec(String(c.id || ''));
+      const n = m && m[1].length <= 3 ? Number(m[1]) : 0;
+      return Math.max(max, Number(c.serial_no) || n);
+    }, 0) + 1;
+    const challanId = `CH-${String(nextChallanNo).padStart(3, '0')}`;
 
     const newChallan: Challan = {
       id: challanId,
