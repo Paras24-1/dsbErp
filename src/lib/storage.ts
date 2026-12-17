@@ -51,48 +51,58 @@ export async function readStore<T>(key: string, fileName: string, defaultVal: T)
   // 1. Supabase PostgreSQL (REST API)
   const sb = getSupabaseConfig();
   if (sb) {
-    try {
-      const res = await fetch(
-        `${sb.url}/rest/v1/erp_store?key=eq.${encodeURIComponent(key)}&select=data`,
-        {
-          headers: {
-            apikey: sb.key,
-            Authorization: `Bearer ${sb.key}`,
-          },
-          cache: 'no-store',
-        }
-      );
-      if (res.ok) {
-        const rows = await res.json();
-        if (Array.isArray(rows) && rows.length > 0 && rows[0].data !== undefined) {
-          return rows[0].data as T;
-        }
+    const res = await fetch(
+      `${sb.url}/rest/v1/erp_store?key=eq.${encodeURIComponent(key)}&select=data`,
+      {
+        headers: {
+          apikey: sb.key,
+          Authorization: `Bearer ${sb.key}`,
+        },
+        cache: 'no-store',
       }
-    } catch (err) {
-      console.error(`Supabase readStore error for ${key}:`, err);
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Supabase read failed for ${key} (${res.status}): ${errText}`);
+    }
+    const rows = await res.json();
+    if (Array.isArray(rows) && rows.length > 0 && rows[0].data !== undefined) {
+      return rows[0].data as T;
     }
 
+    // Only seed if the row genuinely does not exist in Supabase (rows.length === 0),
+    // and use ignore-duplicates so we NEVER overwrite an existing row.
     const seed = readLocalFile(fileName, defaultVal);
-    await writeStore(key, fileName, seed);
+    await fetch(`${sb.url}/rest/v1/erp_store?on_conflict=key`, {
+      method: 'POST',
+      headers: {
+        apikey: sb.key,
+        Authorization: `Bearer ${sb.key}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=ignore-duplicates',
+      },
+      body: JSON.stringify({
+        key,
+        data: seed,
+        updated_at: new Date().toISOString(),
+      }),
+    });
     return seed;
   }
 
   // 2. Upstash Redis
   const redis = getRedisConfig();
   if (redis) {
-    try {
-      const res = await fetch(`${redis.url}/get/${encodeURIComponent(key)}`, {
-        headers: { Authorization: `Bearer ${redis.token}` },
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.result !== null && json.result !== undefined) {
-          return typeof json.result === 'string' ? JSON.parse(json.result) : json.result;
-        }
-      }
-    } catch (err) {
-      console.error(`Redis readStore error for ${key}:`, err);
+    const res = await fetch(`${redis.url}/get/${encodeURIComponent(key)}`, {
+      headers: { Authorization: `Bearer ${redis.token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      throw new Error(`Redis read failed for ${key} (${res.status})`);
+    }
+    const json = await res.json();
+    if (json.result !== null && json.result !== undefined) {
+      return typeof json.result === 'string' ? JSON.parse(json.result) : json.result;
     }
 
     const seed = readLocalFile(fileName, defaultVal);
