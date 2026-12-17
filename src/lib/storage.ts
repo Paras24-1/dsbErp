@@ -114,6 +114,28 @@ export async function readStore<T>(key: string, fileName: string, defaultVal: T)
   return readLocalFile(fileName, defaultVal);
 }
 
+const BACKUP_KEYS = new Set([
+  'jobwork:lots',
+  'jobwork:receive_receipts',
+  'jobwork:sales',
+  'jobwork:fabric',
+  'jobwork:fabric_vendors',
+  'jobwork:fabric_payments',
+  'jobwork:fabric_grs',
+  'jobwork:workers',
+  'jobwork:payments',
+  'jobwork:products',
+  'jobwork:users',
+]);
+
+function isNonEmptyData(data: any): boolean {
+  if (Array.isArray(data)) return data.length > 0;
+  if (data && typeof data === 'object') {
+    return Object.values(data).some((v) => (Array.isArray(v) ? v.length > 0 : Boolean(v)));
+  }
+  return Boolean(data);
+}
+
 export async function writeStore<T>(key: string, fileName: string, data: T): Promise<void> {
   // 1. Supabase PostgreSQL (REST API upsert)
   const sb = getSupabaseConfig();
@@ -136,6 +158,26 @@ export async function writeStore<T>(key: string, fileName: string, data: T): Pro
       const errText = await res.text();
       throw new Error(`Supabase write failed for ${key}: ${errText}`);
     }
+
+    // Automatic daily rolling backup on Free Tier (never overwrites with empty data)
+    if (BACKUP_KEYS.has(key) && isNonEmptyData(data)) {
+      const today = new Date().toISOString().slice(0, 10);
+      const backupKey = `backup:${today}:${key}`;
+      fetch(`${sb.url}/rest/v1/erp_store?on_conflict=key`, {
+        method: 'POST',
+        headers: {
+          apikey: sb.key,
+          Authorization: `Bearer ${sb.key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({
+          key: backupKey,
+          data,
+          updated_at: new Date().toISOString(),
+        }),
+      }).catch(() => undefined);
+    }
     return;
   }
 
@@ -155,4 +197,22 @@ export async function writeStore<T>(key: string, fileName: string, data: T): Pro
 
   // 3. Local JSON file fallback
   writeLocalFile(fileName, data);
+}
+
+export async function listSupabaseBackupKeys(): Promise<Array<{ key: string; updated_at: string; data: any }>> {
+  const sb = getSupabaseConfig();
+  if (!sb) return [];
+  const res = await fetch(
+    `${sb.url}/rest/v1/erp_store?key=like.${encodeURIComponent('backup:%')}&select=key,updated_at,data&order=updated_at.desc`,
+    {
+      headers: {
+        apikey: sb.key,
+        Authorization: `Bearer ${sb.key}`,
+      },
+      cache: 'no-store',
+    }
+  );
+  if (!res.ok) return [];
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows : [];
 }

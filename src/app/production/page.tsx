@@ -241,6 +241,10 @@ export default function ProductionPage() {
   const [actionAuthPin, setActionAuthPin] = useState('');
   const [actionAuthError, setActionAuthError] = useState('');
   const [isVerifyingAction, setIsVerifyingAction] = useState(false);
+  const [backupSnapshots, setBackupSnapshots] = useState<Array<{ key: string; updated_at: string; type: string; summary: string }>>([]);
+  const [isLoadingBackups, setIsLoadingBackups] = useState(false);
+  const [isBackingUp, setIsBackingUp] = useState(false);
+  const restoreFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const requireActionPassword = (title: string, onSuccess: () => Promise<void> | void) => {
     setActionAuthPin('');
@@ -265,8 +269,100 @@ export default function ProductionPage() {
     showToast(`Exported ${filename}`);
   };
 
+  const loadBackups = async () => {
+    setIsLoadingBackups(true);
+    try {
+      const res = await fetch('/api/production/backup');
+      const json = await res.json();
+      if (json.success && Array.isArray(json.snapshots)) {
+        setBackupSnapshots(json.snapshots);
+      }
+    } finally {
+      setIsLoadingBackups(false);
+    }
+  };
+
+  const handleCloudBackupNow = async () => {
+    setIsBackingUp(true);
+    try {
+      const res = await fetch('/api/production/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'create_backup' }),
+      });
+      const json = await res.json();
+      if (json.success && json.snapshot) {
+        const today = new Date().toISOString().slice(0, 10);
+        const blob = new Blob([JSON.stringify(json.snapshot, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `jobwork-pro-full-backup-${today}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Cloud backup saved & JSON downloaded!');
+        await loadBackups();
+      } else {
+        showToast(json.error || 'Backup failed');
+      }
+    } finally {
+      setIsBackingUp(false);
+    }
+  };
+
+  const handleRestoreSnapshot = (key: string) => {
+    requireActionPassword(`Restore Backup (${key.replace('backup:', '')})`, async () => {
+      const res = await fetch('/api/production/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'restore_snapshot', key }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast('Backup restored successfully!');
+        await fetchData();
+      } else {
+        showToast(json.error || 'Restore failed');
+      }
+    });
+  };
+
+  const handleRestoreJsonFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result as string);
+        requireActionPassword(`Restore Backup File (${file.name})`, async () => {
+          const res = await fetch('/api/production/backup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'restore_json', payload: parsed }),
+          });
+          const json = await res.json();
+          if (json.success) {
+            showToast(`Restored ${json.restored} datasets from backup!`);
+            await fetchData();
+          } else {
+            showToast(json.error || 'Restore failed');
+          }
+        });
+      } catch {
+        showToast('Invalid JSON backup file');
+      }
+    };
+    reader.readAsText(file);
+  };
+
   const handleExportAllBackup = () => {
     const today = new Date().toISOString().slice(0, 10);
+    fetch('/api/production/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'create_backup' }),
+    }).catch(() => undefined);
     const payload = {
       exported_at: new Date().toISOString(),
       lots,
@@ -5427,6 +5523,91 @@ export default function ProductionPage() {
                   </table>
                 </div>
               </div>
+
+              {/* Cloud Backup & Recovery (Free-Tier Safe) */}
+              <div className="rounded-2xl border bg-white p-5 space-y-4" style={{ borderColor: '#e5e7eb' }}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">Cloud Backup &amp; Recovery (Free-Tier Safe)</div>
+                    <div className="text-xs text-slate-500">
+                      Automatic daily snapshots in Supabase + manual JSON download &amp; 1-click restore
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={restoreFileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleRestoreJsonFile}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={loadBackups}
+                      disabled={isLoadingBackups}
+                      className="px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      {isLoadingBackups ? 'Loading…' : 'Refresh Snapshots'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => restoreFileInputRef.current?.click()}
+                      className="px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold"
+                    >
+                      Restore JSON File
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCloudBackupNow}
+                      disabled={isBackingUp}
+                      className="px-4 py-2 rounded-xl text-white text-xs font-bold shadow-sm disabled:opacity-60"
+                      style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                    >
+                      {isBackingUp ? 'Backing up…' : 'Backup Now (Cloud + JSON)'}
+                    </button>
+                  </div>
+                </div>
+
+                {backupSnapshots.length > 0 ? (
+                  <div className="overflow-x-auto border rounded-xl" style={{ borderColor: '#e5e7eb' }}>
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr style={{ background: '#f9fafb' }}>
+                          {['Snapshot Key', 'Type', 'Summary', 'Saved At', 'Action'].map((h) => (
+                            <th key={h} className="px-3.5 py-2.5 text-left font-semibold text-slate-500 uppercase" style={{ fontSize: 10 }}>{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {backupSnapshots.slice(0, 25).map((b) => (
+                          <tr key={b.key} className="hover:bg-slate-50">
+                            <td className="px-3.5 py-2 font-mono font-bold text-slate-700">{b.key.replace('backup:', '')}</td>
+                            <td className="px-3.5 py-2">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700">{b.type}</span>
+                            </td>
+                            <td className="px-3.5 py-2 text-slate-600">{b.summary}</td>
+                            <td className="px-3.5 py-2 text-slate-400 whitespace-nowrap">{new Date(b.updated_at).toLocaleString()}</td>
+                            <td className="px-3.5 py-2">
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreSnapshot(b.key)}
+                                className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold"
+                              >
+                                Restore
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400 bg-slate-50 rounded-xl p-4 text-center">
+                    Click <b>Refresh Snapshots</b> to view saved daily snapshots, or <b>Backup Now</b> to create your first cloud + JSON backup.
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -7894,8 +8075,10 @@ export default function ProductionPage() {
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (actionAuthPin.trim() !== EDIT_DELETE_PASS) {
-                    setActionAuthError('Incorrect password! Enter 1234 to proceed.');
+                  const entered = actionAuthPin.trim();
+                  const ownerPins = erpUsers.filter((u) => u.role === 'owner' && u.pin).map((u) => String(u.pin));
+                  if (entered !== EDIT_DELETE_PASS && !ownerPins.includes(entered)) {
+                    setActionAuthError('Incorrect password! Please contact the Owner.');
                     return;
                   }
                   setIsVerifyingAction(true);
