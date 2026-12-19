@@ -1,14 +1,5 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
-
-const prodDir = path.join(process.cwd(), 'src/data/production');
-
-function getData(fileName: string, defaultVal: any = []) {
-  const p = path.join(prodDir, fileName);
-  if (!fs.existsSync(p)) return defaultVal;
-  return JSON.parse(fs.readFileSync(p, 'utf-8'));
-}
+import { readStore } from '@/lib/storage';
 
 export async function POST(req: Request) {
   try {
@@ -16,23 +7,26 @@ export async function POST(req: Request) {
     const rawQuery = body.query || body.question || '';
     const q = rawQuery.toLowerCase().trim();
 
-    const workers = getData('workers.json', []);
-    const lots = getData('lots.json', []);
-    const payments = getData('payments.json', []);
-    const salesData = getData('sales_dispatch.json', {
-      orders: [],
-      challans: [],
-      parties: [],
-      accounting_ledger: [],
-    });
+    const [workers, lots, payments, salesData] = await Promise.all([
+      readStore<any[]>('jobwork:workers', 'workers.json', []),
+      readStore<any[]>('jobwork:lots', 'lots.json', []),
+      readStore<any[]>('jobwork:payments', 'payments.json', []),
+      readStore<any>('jobwork:sales', 'sales_dispatch.json', {
+        orders: [],
+        challans: [],
+        parties: [],
+        accounting_ledger: [],
+      }),
+    ]);
 
     const sendReply = (reply: string, extra: Record<string, any> = {}) =>
       NextResponse.json({ success: true, response: reply, reply, ...extra });
 
-    // ── 1. Specific Worker / Tailor Query ──────────────────────────────────
+    // ── 1. Specific Job-Work Contractor Query ──────────────────────────────
     const matchedWorker = workers.find(
       (w: any) =>
         (w.name && q.includes(w.name.toLowerCase())) ||
+        (w.name && q.includes(w.name.split(' ')[0].toLowerCase())) ||
         (w.hindi_name && q.includes(w.hindi_name.toLowerCase()))
     );
 
@@ -42,7 +36,9 @@ export async function POST(req: Request) {
           l.worker_id === matchedWorker.id ||
           l.worker_name?.toUpperCase() === matchedWorker.name?.toUpperCase()
       );
-      const totalPieces = workerLots.reduce((acc: number, l: any) => acc + (Number(l.pieces) || 0), 0);
+      const totalGiven = workerLots.reduce((acc: number, l: any) => acc + (Number(l.given_qty ?? l.pieces) || 0), 0);
+      const totalReceived = workerLots.reduce((acc: number, l: any) => acc + (Number(l.received_qty ?? l.pieces) || 0), 0);
+      const totalPendingPcs = Math.max(0, totalGiven - totalReceived);
       const grossEarned = workerLots.reduce((acc: number, l: any) => acc + (Number(l.wage_earned) || 0), 0);
       const workerPayments = payments.filter(
         (p: any) => p.worker_id === matchedWorker.id || p.worker_name === matchedWorker.name
@@ -52,18 +48,25 @@ export async function POST(req: Request) {
 
       const lotLines = workerLots
         .slice(0, 8)
-        .map((l: any) => `• Lot #${l.lot_no} — ${l.code} (${l.pieces} pcs, ₹${l.wage_earned}) [${l.status || 'verified'}]`)
+        .map((l: any) => {
+          const g = Number(l.given_qty ?? l.pieces) || 0;
+          const r = Number(l.received_qty ?? l.pieces) || 0;
+          const p = Math.max(0, g - r);
+          return `• Lot #${l.lot_no} (${l.code}) — Given: ${g} | Recd: ${r} | Pending: ${p} pcs | Payable: ₹${l.wage_earned}`;
+        })
         .join('\n');
 
       const reply =
-        `🧵 Tailor Ledger: ${matchedWorker.name} (${matchedWorker.hindi_name || matchedWorker.role})\n\n` +
-        `• Total Lots: ${workerLots.length} lots (${totalPieces.toLocaleString('en-IN')} pcs)\n` +
-        `• Gross Wages Earned: ₹${grossEarned.toLocaleString('en-IN')}\n` +
-        `• Advances / Paid: ₹${totalPaid.toLocaleString('en-IN')}\n` +
-        `• Net Pending Balance: ₹${pendingBalance.toLocaleString('en-IN')}\n\n` +
-        (workerLots.length > 0 ? `Recent Lots:\n${lotLines}` : 'No lots assigned yet.');
+        `🏭 Job-Work Contractor: ${matchedWorker.name} (${matchedWorker.hindi_name || matchedWorker.role})\n\n` +
+        `• Pieces Given: ${totalGiven.toLocaleString('en-IN')} pcs (${workerLots.length} lots)\n` +
+        `• Pieces Received Back: ${totalReceived.toLocaleString('en-IN')} pcs\n` +
+        `• Pending with Contractor: ${totalPendingPcs.toLocaleString('en-IN')} pcs\n` +
+        `• Gross Payable (on Received): ₹${grossEarned.toLocaleString('en-IN')}\n` +
+        `• Paid / Advances: ₹${totalPaid.toLocaleString('en-IN')}\n` +
+        `• Net Payment Due: ₹${pendingBalance.toLocaleString('en-IN')}\n\n` +
+        (workerLots.length > 0 ? `Lots Breakdown:\n${lotLines}` : 'No lots issued yet.');
 
-      return sendReply(reply, { worker: matchedWorker, balance: pendingBalance });
+      return sendReply(reply, { worker: matchedWorker, balance: pendingBalance, pendingPcs: totalPendingPcs });
     }
 
     // ── 2. Specific Wholesale Party Query (Dispatch & Accounts) ─────────────
@@ -276,7 +279,7 @@ export async function POST(req: Request) {
         const totalReceived = ledger.reduce((s: number, t: any) => s + (Number(t.credit) || 0), 0);
 
         const contextSummary = {
-          factory: 'DS Bajaj & Sons, Ludhiana',
+          factory: 'LineStitch Factory, Ludhiana',
           production: {
             total_lots: lots.length,
             total_pieces: totalPcs,
@@ -313,7 +316,7 @@ export async function POST(req: Request) {
                   parts: [
                     {
                       text:
-                        `You are the production & dispatch AI assistant for DS Bajaj & Sons (Ludhiana garment factory). ` +
+                        `You are the production & dispatch AI assistant for LineStitch Factory (Ludhiana garment factory). ` +
                         `Answer concisely and accurately in English or Hinglish using ONLY this live JSON data:\n` +
                         `${JSON.stringify(contextSummary)}\n\nUser Question: ${rawQuery}`,
                     },
@@ -346,7 +349,7 @@ export async function POST(req: Request) {
     const totalReceived = ledger.reduce((s: number, t: any) => s + (Number(t.credit) || 0), 0);
 
     const reply =
-      `🏭 DS Bajaj & Sons — Live Factory & Dispatch Overview\n\n` +
+      `🏭 LineStitch Factory — Live Factory & Dispatch Overview\n\n` +
       `Production:\n` +
       `• ${totalLots} Cutting Lots | ${totalPcs.toLocaleString('en-IN')} pcs | ${totalWeight.toFixed(1)} kg\n` +
       `• Total Labour Wages: ₹${totalWages.toLocaleString('en-IN')}\n\n` +

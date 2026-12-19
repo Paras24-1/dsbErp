@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readStore } from '@/lib/storage';
 import fs from 'fs';
 import path from 'path';
 
@@ -143,8 +144,14 @@ Return ONLY valid JSON with this schema:
       };
     });
 
+    const salesData = await readStore<any>('jobwork:sales', 'sales_dispatch.json', { orders: [] });
+    const nextOrdSerial = (salesData?.orders || []).reduce(
+      (max: number, o: any) => Math.max(max, Number(o?.serial_no) || 0),
+      0
+    ) + 1;
     const newOrder = {
-      id: `ORD-${Date.now().toString().slice(-6)}`,
+      id: `ORD-${String(nextOrdSerial).padStart(3, '0')}`,
+      serial_no: nextOrdSerial,
       date: parsedOrder.date || new Date().toISOString().slice(0, 10),
       party_name: parsedOrder.party_name || 'Gupta Traders',
       party_phone: parsedOrder.party_phone || '',

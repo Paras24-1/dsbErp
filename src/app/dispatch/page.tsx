@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import ErpGate from '@/components/ErpGate';
+import CameraScannerModal from '@/components/CameraScannerModal';
 import {
   Package, Truck, FileText, Printer, Plus, Search, CheckCircle2,
   Clock, Building2, ArrowRight, Camera, Upload, CreditCard,
@@ -107,12 +108,13 @@ export default function SalesDispatchAccountingPage() {
   const [selectedOrderForBagging, setSelectedOrderForBagging] = useState<Order | null>(null);
   const [bagNumber, setBagNumber] = useState<number>(1);
   const [totalEstimatedBags, setTotalEstimatedBags] = useState<number>(3);
-  const [factoryName, setFactoryName] = useState<string>('DS Bajaj & Sons (Main Unit - Old Madhopuri)');
+  const [factoryName, setFactoryName] = useState<string>('LineStitch Factory (Main Unit - Main Unit)');
   const [bagSelections, setBagSelections] = useState<{ [productName: string]: number }>({});
   const [isCreatingChallan, setIsCreatingChallan] = useState(false);
 
   // Order Scan / Manual Order
   const [isScanningOrder, setIsScanningOrder] = useState(false);
+  const [showOrderCamera, setShowOrderCamera] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showNewOrderModal, setShowNewOrderModal] = useState(false);
   const [newOrderParty, setNewOrderParty] = useState('');
@@ -138,7 +140,7 @@ export default function SalesDispatchAccountingPage() {
   const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'bot'; text: string; time: string }>>([
     {
       sender: 'bot',
-      text: '🙏 Namaste! I am your DS Bajaj Dispatch, Accounts & Production AI Assistant.\n\nI have live access to all wholesale orders, bag challans, party ledgers, and factory lots.\n\nTry asking:\n• "Gupta Traders balance"\n• "Show pending dispatch orders"\n• "Vardhman Hosiery Store"\n• "How much do I owe Sotam?"',
+      text: '🙏 Namaste! I am your LineStitch Dispatch, Accounts & Production AI Assistant.\n\nI have live access to all wholesale orders, bag challans, party ledgers, and factory lots.\n\nTry asking:\n• "Gupta Traders balance"\n• "Show pending dispatch orders"\n• "Vardhman Hosiery Store"\n• "How much do I owe Sotam?"',
       time: 'Just now',
     },
   ]);
@@ -217,16 +219,9 @@ export default function SalesDispatchAccountingPage() {
   };
 
   // Scan Order Form via Gemini Vision
-  const handleOrderScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processOrderScanImage = async (base64: string) => {
     setIsScanningOrder(true);
     try {
-      const base64 = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (ev) => resolve(ev.target?.result as string);
-        reader.readAsDataURL(file);
-      });
       const scanRes = await fetch('/api/production/orders/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -263,12 +258,22 @@ export default function SalesDispatchAccountingPage() {
       } else {
         showToast('Could not parse order form. Try a clearer photo.');
       }
-    } catch (err) {
-      console.error(err);
-      showToast('Error scanning order form.');
+    } catch {
+      showToast('Failed to scan order.');
     } finally {
       setIsScanningOrder(false);
     }
+  };
+
+  const handleOrderScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const base64 = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (ev) => resolve(ev.target?.result as string);
+      reader.readAsDataURL(file);
+    });
+    await processOrderScanImage(base64);
   };
 
   // Create Manual Order
@@ -477,7 +482,7 @@ export default function SalesDispatchAccountingPage() {
             </div>
             {!sidebarCollapsed && (
               <div className="ml-3 overflow-hidden">
-                <div className="text-white font-bold text-sm leading-none">DS Bajaj</div>
+                <div className="text-white font-bold text-sm leading-none">LineStitch</div>
                 <div className="text-xs mt-0.5 font-medium" style={{ color: '#fbbf24' }}>Dispatch & Sales</div>
               </div>
             )}
@@ -536,8 +541,7 @@ export default function SalesDispatchAccountingPage() {
             )}
 
             {[
-              { href: '/production', label: 'Factory ERP', icon: Factory },
-              { href: '/', label: 'Showroom', icon: Store },
+              { href: '/production', label: 'Job-Work ERP', icon: Factory },
             ].map(({ href, label, icon: Icon }) => (
               <Link
                 key={href}
@@ -562,7 +566,7 @@ export default function SalesDispatchAccountingPage() {
                 </div>
                 <div className="flex-1 overflow-hidden">
                   <div className="text-xs font-semibold text-white/80 leading-none">Dispatch Desk</div>
-                  <div className="text-[10px] mt-0.5" style={{ color: '#a5b4fc' }}>DS Bajaj Ludhiana</div>
+                  <div className="text-[10px] mt-0.5" style={{ color: '#a5b4fc' }}>Factory Unit</div>
                 </div>
                 <ShieldCheck className="w-3.5 h-3.5" style={{ color: '#6366f1' }} />
               </div>
@@ -590,13 +594,22 @@ export default function SalesDispatchAccountingPage() {
             <div className="flex items-center gap-2.5">
               <input type="file" ref={fileInputRef} onChange={handleOrderScan} accept="image/*" className="hidden" />
               <button
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => setShowOrderCamera(true)}
                 disabled={isScanningOrder}
                 className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl text-white transition disabled:opacity-50"
-                style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                {isScanningOrder ? 'Scanning Order…' : 'AI Scan Order'}
+                <Camera className="w-3.5 h-3.5" />
+                {isScanningOrder ? 'Scanning Order…' : 'Scan Order (Camera)'}
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isScanningOrder}
+                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-slate-50 disabled:opacity-50"
+                style={{ borderColor: '#e5e7eb', color: '#374151' }}
+                title="Upload order photo"
+              >
+                <Upload className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setShowNewOrderModal(true)}
@@ -960,10 +973,10 @@ export default function SalesDispatchAccountingPage() {
                     className="w-full px-3 py-2.5 text-xs rounded-xl border outline-none"
                     style={{ borderColor: '#e5e7eb' }}
                   >
-                    <option>DS Bajaj & Sons (Main Unit - Old Madhopuri)</option>
-                    <option>DS Bajaj & Sons (Unit HN - Old Madhopuri)</option>
-                    <option>DS Bajaj & Sons (Unit CH-2 - Hazuri Road)</option>
-                    <option>DS Bajaj & Sons (Unit NF - Ludhiana)</option>
+                    <option>LineStitch Factory (Main Unit - Main Unit)</option>
+                    <option>LineStitch Factory (Unit HN - Main Unit)</option>
+                    <option>LineStitch Factory (Unit CH-2 - Main Industrial Area)</option>
+                    <option>LineStitch Factory (Unit NF - Ludhiana)</option>
                   </select>
                 </div>
 
@@ -1260,7 +1273,7 @@ export default function SalesDispatchAccountingPage() {
                     <Bot className="w-4 h-4 text-white" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-white">DS Bajaj Dispatch & Accounts AI</div>
+                    <div className="text-sm font-bold text-white">Dispatch & Accounts AI</div>
                     <div className="flex items-center gap-1.5 text-[10px]" style={{ color: '#a5b4fc' }}>
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                       Online · Live orders, ledgers & production
@@ -1379,7 +1392,7 @@ export default function SalesDispatchAccountingPage() {
                 <div className="flex justify-between items-start border-b pb-4" style={{ borderColor: '#e5e7eb' }}>
                   <div>
                     <h2 className="text-xl font-black tracking-tight">{activePrintChallan.factory_name}</h2>
-                    <p className="text-xs text-slate-500">Old Madhopuri Chowk, Hazuri Road, Ludhiana (Punjab)</p>
+                    <p className="text-xs text-slate-500">Garment Manufacturing Unit</p>
                   </div>
                   <div className="text-right">
                     <div className="text-xs font-bold uppercase text-indigo-600">Packing / Delivery Challan</div>
@@ -1434,7 +1447,7 @@ export default function SalesDispatchAccountingPage() {
 
                 <div className="flex justify-between pt-8 text-xs text-slate-500">
                   <div>Receiver&apos;s Signature</div>
-                  <div>For DS Bajaj & Sons (Authorized Signatory)</div>
+                  <div>For LineStitch Factory (Authorized Signatory)</div>
                 </div>
               </div>
             </div>
@@ -1559,6 +1572,13 @@ export default function SalesDispatchAccountingPage() {
             </div>
           </div>
         )}
+        <CameraScannerModal
+          isOpen={showOrderCamera}
+          title="Scan Order Form"
+          subtitle="Point your tablet camera at the order slip and tap Capture & Scan"
+          onClose={() => setShowOrderCamera(false)}
+          onCapture={processOrderScanImage}
+        />
       </div>
     </ErpGate>
   );

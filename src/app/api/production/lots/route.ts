@@ -1,23 +1,18 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
+import { readStore, writeStore } from '@/lib/storage';
 
-const lotsFilePath = path.join(process.cwd(), 'src/data/production/lots.json');
-
-function getLots() {
-  if (!fs.existsSync(lotsFilePath)) return [];
-  const raw = fs.readFileSync(lotsFilePath, 'utf-8');
-  return JSON.parse(raw);
-}
-
-function saveLots(lots: any[]) {
-  fs.writeFileSync(lotsFilePath, JSON.stringify(lots, null, 2));
-}
+const KEY = 'jobwork:lots';
+const FILE = 'lots.json';
+const RECEIPTS_KEY = 'jobwork:receive_receipts';
+const RECEIPTS_FILE = 'receive_receipts.json';
 
 export async function GET() {
   try {
-    const lots = getLots();
-    return NextResponse.json({ success: true, lots });
+    const [lots, receive_receipts] = await Promise.all([
+      readStore<any[]>(KEY, FILE, []),
+      readStore<any[]>(RECEIPTS_KEY, RECEIPTS_FILE, []),
+    ]);
+    return NextResponse.json({ success: true, lots, receive_receipts });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
@@ -26,19 +21,443 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const existing = getLots();
+    const existing = await readStore<any[]>(KEY, FILE, []);
 
     if (Array.isArray(body.lots)) {
-      // Batch commit from OCR review screen
-      const newLots = [...body.lots, ...existing];
-      saveLots(newLots);
-      return NextResponse.json({ success: true, count: body.lots.length });
+      const existingNos = new Set(existing.map((l: any) => Number(l.lot_no)));
+      const dupes: number[] = [];
+      const seenInBatch = new Set<number>();
+      for (const l of body.lots) {
+        const no = Number(l.lot_no);
+        if (existingNos.has(no) || seenInBatch.has(no)) {
+          dupes.push(no);
+        }
+        seenInBatch.add(no);
+      }
+      if (dupes.length > 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Duplicate Lot # not allowed (${dupes.map((d) => `#${d}`).join(', ')} already used).`,
+          },
+          { status: 409 }
+        );
+      }
+      const normalized = body.lots.map((l: any) => ({
+        ...l,
+        given_qty: Number(l.given_qty ?? l.pieces) || 0,
+        received_qty: Number(l.received_qty ?? 0) || 0,
+      }));
+      const newLots = [...normalized, ...existing];
+      await writeStore(KEY, FILE, newLots);
+      return NextResponse.json({ success: true, count: normalized.length });
     } else {
-      // Single lot
-      const updated = [body, ...existing];
-      saveLots(updated);
-      return NextResponse.json({ success: true, lot: body });
+      const single = {
+        ...body,
+        given_qty: Number(body.given_qty ?? body.pieces) || 0,
+        received_qty: Number(body.received_qty ?? 0) || 0,
+        barcode:
+          body.barcode ||
+          `LS-${body.lot_no}-${String(body.code || 'LOT').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase() || 'LOT'}`,
+      };
+
+      if (existing.some((l: any) => Number(l.lot_no) === Number(single.lot_no))) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Lot #${single.lot_no} already exists! A used lot number cannot be reused.`,
+          },
+          { status: 409 }
+        );
+      }
+
+      // Validate fabric stock for Fabric 1, Fabric 2, and any extra_fabrics (sets)
+      const extraChecks = Array.isArray(single.extra_fabrics)
+        ? single.extra_fabrics.map((ef: any) => ({ id: ef.fabric_id, mtr: Number(ef.mtr) || 0 }))
+        : [];
+      const fabChecks = [
+        { id: single.fabric_id, mtr: Number(single.fabric_consumed_mtr) || 0 },
+        { id: single.fabric_2_id, mtr: Number(single.fabric_2_consumed_mtr) || 0 },
+        ...extraChecks,
+      ].filter((x) => x.id && x.mtr > 0);
+
+      if (fabChecks.length > 0) {
+        const fabrics = await readStore<any[]>('jobwork:fabric', 'fabric.json', []);
+        const fabricGrs = await readStore<any[]>('jobwork:fabric_grs', 'fabric_grs.json', []);
+        for (const chk of fabChecks) {
+          const fab = fabrics.find((f: any) => f.id === chk.id);
+          if (!fab) {
+            return NextResponse.json(
+              { success: false, error: 'Selected fabric not found in stock.' },
+              { status: 400 }
+            );
+          }
+          const alreadyConsumed = existing.reduce((s: number, l: any) => {
+            let used = 0;
+            if (l.fabric_id === fab.id) used += Number(l.fabric_consumed_mtr) || 0;
+            if (l.fabric_2_id === fab.id) used += Number(l.fabric_2_consumed_mtr) || 0;
+            if (Array.isArray(l.extra_fabrics)) {
+              l.extra_fabrics.forEach((ef: any) => {
+                if (ef.fabric_id === fab.id) used += Number(ef.mtr) || 0;
+              });
+            }
+            return s + used;
+          }, 0);
+          const grQty = fabricGrs
+            .filter((g: any) => g.fabric_id === fab.id)
+            .reduce((s: number, g: any) => s + (Number(g.gr_qty) || 0), 0);
+          const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - grQty - alreadyConsumed);
+          const unit = fab.unit || 'mtr';
+          if (chk.mtr > remaining) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: `Lack of fabric stock! Only ${remaining} ${unit} of "${fab.fabric_name}" left in stock.`,
+              },
+              { status: 400 }
+            );
+          }
+        }
+      }
+
+      const updated = [single, ...existing];
+      await writeStore(KEY, FILE, updated);
+      return NextResponse.json({ success: true, lot: single });
     }
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const body = await req.json();
+    const {
+      lot_no,
+      add_received_qty,
+      add_rejection_qty,
+      add_shortage_qty,
+      closure_note,
+      received_date,
+      receive_location,
+      printer_status,
+    } = body;
+    const lots = await readStore<any[]>(KEY, FILE, []);
+
+    const idx = lots.findIndex((l: any) => Number(l.lot_no) === Number(lot_no));
+    if (idx === -1) {
+      return NextResponse.json({ success: false, error: `Lot #${lot_no} not found` }, { status: 404 });
+    }
+
+    const lot = lots[idx];
+
+    // Quick toggle for Printer -> Contractor handoff
+    if (body.action === 'update_printer_status') {
+      lot.printer_status = printer_status || 'sent_to_contractor';
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
+
+    // Contractor accepts issued lot pieces
+    if (body.action === 'accept_lot') {
+      lot.contractor_accepted = true;
+      lot.contractor_accepted_at = new Date().toISOString();
+      lot.contractor_accepted_by = body.contractor_name || lot.worker_name || '';
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
+
+    // Contractor submits a finished-pieces deposit request (awaiting Admin approval)
+    if (body.action === 'submit_deposit') {
+      const given = Number(lot.given_qty ?? lot.pieces) || 0;
+      const curRec = Number(lot.received_qty ?? 0) || 0;
+      const curRej = Number(lot.rejection_qty ?? 0) || 0;
+      const curShort = Number(lot.shortage_qty ?? 0) || 0;
+      const pending = Math.max(0, given - (curRec + curRej + curShort));
+      const qty = Math.max(0, Number(body.qty) || 0);
+      if (qty <= 0 || qty > pending) {
+        return NextResponse.json(
+          { success: false, error: `Deposit qty (${qty}) must be between 1 and ${pending} pending pcs.` },
+          { status: 400 }
+        );
+      }
+      lot.pending_deposit = {
+        id: `DEP-${Date.now().toString().slice(-5)}`,
+        qty,
+        location: body.location === 'Shop' ? 'Shop' : 'Warehouse',
+        date: body.date || new Date().toISOString().slice(0, 10),
+        notes: String(body.notes || '').trim(),
+        submitted_by: body.contractor_name || lot.worker_name || '',
+      };
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
+
+    // Admin rejects/clears a pending deposit request
+    if (body.action === 'reject_deposit') {
+      lot.pending_deposit = null;
+      lots[idx] = lot;
+      await writeStore(KEY, FILE, lots);
+      return NextResponse.json({ success: true, lot });
+    }
+    if (lot.status === 'cut_only' || (!lot.worker_id && String(lot.worker_name || '').toUpperCase().includes('UNASSIGNED'))) {
+      return NextResponse.json(
+        { success: false, error: `Lot #${lot_no} is Cut Only. Please assign a Job-Worker first before receiving.` },
+        { status: 400 }
+      );
+    }
+    const given = Number(lot.given_qty ?? lot.pieces) || 0;
+    const currentReceived = Number(lot.received_qty ?? 0) || 0;
+    const currentRejection = Number(lot.rejection_qty ?? 0) || 0;
+    const currentShortage = Number(lot.shortage_qty ?? 0) || 0;
+    const pending = Math.max(0, given - (currentReceived + currentRejection + currentShortage));
+
+    const addRecd = Math.max(0, Number(add_received_qty) || 0);
+    const addRej = Math.max(0, Number(add_rejection_qty) || 0);
+    const addShort = Math.max(0, Number(add_shortage_qty) || 0);
+    const totalAdd = addRecd + addRej + addShort;
+
+    if (totalAdd <= 0) {
+      return NextResponse.json(
+        { success: false, error: 'Enter at least 1 piece in Received, Rejection, or Shortage.' },
+        { status: 400 }
+      );
+    }
+    if (totalAdd > pending) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Total (${totalAdd} pcs) exceeds pending (${pending} pcs) on Lot #${lot_no}.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const nextReceived = currentReceived + addRecd;
+    const nextRejection = currentRejection + addRej;
+    const nextShortage = currentShortage + addShort;
+    const totalAccounted = nextReceived + nextRejection + nextShortage;
+
+    const loc = receive_location === 'Shop' ? 'Shop' : 'Warehouse';
+    const prevWh = lot.warehouse_recd_qty !== undefined ? Number(lot.warehouse_recd_qty) || 0 : currentReceived;
+    const prevShop = lot.shop_recd_qty !== undefined ? Number(lot.shop_recd_qty) || 0 : 0;
+
+    lot.given_qty = given;
+    lot.received_qty = nextReceived;
+    lot.warehouse_recd_qty = prevWh + (loc === 'Warehouse' ? addRecd : 0);
+    lot.shop_recd_qty = prevShop + (loc === 'Shop' ? addRecd : 0);
+    lot.received_location = loc;
+    lot.rejection_qty = nextRejection;
+    lot.shortage_qty = nextShortage;
+    lot.received_date = received_date || new Date().toISOString().slice(0, 10);
+    if (closure_note) {
+      lot.closure_note = lot.closure_note ? `${lot.closure_note}; ${closure_note}` : String(closure_note);
+    }
+    lot.wage_earned = nextReceived * (Number(lot.stitching_rate) || 0);
+    lot.status = totalAccounted >= given ? 'verified' : nextReceived > 0 ? 'stitching' : 'cutting';
+    if (body.clear_pending_deposit) {
+      lot.pending_deposit = null;
+    }
+
+    lots[idx] = lot;
+    await writeStore(KEY, FILE, lots);
+
+    const receipts = await readStore<any[]>(RECEIPTS_KEY, RECEIPTS_FILE, []);
+    const nextSerial = receipts.reduce((max, r) => Math.max(max, Number(r.serial_no) || 0), 0) + 1;
+    const newReceipt = {
+      id: `REC-${String(nextSerial).padStart(3, '0')}`,
+      serial_no: nextSerial,
+      date: lot.received_date,
+      lot_no: lot.lot_no,
+      code: lot.code,
+      worker_id: lot.worker_id || '',
+      worker_name: lot.worker_name || '',
+      good_recd: addRecd,
+      rejection: addRej,
+      shortage: addShort,
+      remaining_pending: Math.max(0, given - totalAccounted),
+      location: loc,
+      notes: closure_note ? String(closure_note).trim() : '',
+      created_at: new Date().toISOString(),
+    };
+    receipts.push(newReceipt);
+    await writeStore(RECEIPTS_KEY, RECEIPTS_FILE, receipts);
+
+    return NextResponse.json({ success: true, lot, receipt: newReceipt });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function PUT(req: Request) {
+  try {
+    const body = await req.json();
+    const {
+      original_lot_no,
+      lot_no,
+      date,
+      received_date,
+      worker_id,
+      worker_name,
+      worker_hindi,
+      code,
+      size,
+      given_qty,
+      received_qty,
+      rejection_qty,
+      shortage_qty,
+      stitching_rate,
+      status,
+      closure_note,
+      fabric_id,
+      fabric_name,
+      fabric_consumed_mtr,
+      printer_name,
+      printer_status,
+    } = body;
+
+    const lots = await readStore<any[]>(KEY, FILE, []);
+    const lookupNo = original_lot_no ?? lot_no;
+    const idx = lots.findIndex((l: any) => Number(l.lot_no) === Number(lookupNo));
+    if (idx === -1) {
+      return NextResponse.json({ success: false, error: `Lot #${lookupNo} not found` }, { status: 404 });
+    }
+
+    const oldLot = lots[idx];
+    const nextLotNo = Number(lot_no ?? oldLot.lot_no);
+    if (nextLotNo !== Number(oldLot.lot_no) && lots.some((l: any, i: number) => i !== idx && Number(l.lot_no) === nextLotNo)) {
+      return NextResponse.json(
+        { success: false, error: `Lot #${nextLotNo} is already in use by another lot!` },
+        { status: 409 }
+      );
+    }
+    const given = Math.max(1, Number(given_qty ?? oldLot.given_qty ?? oldLot.pieces) || 1);
+    const recd = Math.max(0, Number(received_qty ?? 0) || 0);
+    const rej = Math.max(0, Number(rejection_qty ?? 0) || 0);
+    const short = Math.max(0, Number(shortage_qty ?? 0) || 0);
+
+    if (recd + rej + short > given) {
+      return NextResponse.json(
+        { success: false, error: `Received + Rejection + Shortage (${recd + rej + short}) cannot exceed Given Qty (${given}).` },
+        { status: 400 }
+      );
+    }
+
+    // Validate fabric stock if fabric_id or fabric_consumed_mtr changed
+    const oldFabId = oldLot.fabric_id || '';
+    const oldFabMtr = Number(oldLot.fabric_consumed_mtr) || 0;
+    const newFabId = fabric_id ?? oldFabId;
+    const newFabMtr = Number(fabric_consumed_mtr ?? oldFabMtr) || 0;
+
+    if ((oldFabId !== newFabId || Math.abs(oldFabMtr - newFabMtr) > 0.001) && newFabId && newFabMtr > 0) {
+      const fabrics = await readStore<any[]>('jobwork:fabric', 'fabric.json', []);
+      const fab = fabrics.find((f: any) => f.id === newFabId);
+      if (fab) {
+        const otherConsumed = lots.reduce((s: number, l: any, i: number) => {
+          if (i === idx) return s;
+          let used = 0;
+          if (l.fabric_id === newFabId) used += Number(l.fabric_consumed_mtr) || 0;
+          if (l.fabric_2_id === newFabId) used += Number(l.fabric_2_consumed_mtr) || 0;
+          return s + used;
+        }, 0);
+        const remaining = Math.max(0, (Number(fab.purchased_mtr) || 0) - otherConsumed);
+        if (newFabMtr > remaining + 0.05) {
+          return NextResponse.json(
+            { success: false, error: `Insufficient fabric stock! Only ${remaining} ${fab.unit || 'mtr'} left in ${fab.fabric_name}.` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    const rate = Math.max(0, Number(stitching_rate ?? oldLot.stitching_rate) || 0);
+    const totalAccounted = recd + rej + short;
+    const nextWorkerId = worker_id !== undefined ? worker_id : oldLot.worker_id;
+    const isUnassigned = status === 'cut_only' || !nextWorkerId;
+    const autoStatus =
+      isUnassigned
+        ? 'cut_only'
+        : status === 'bagged'
+          ? 'bagged'
+          : totalAccounted >= given
+            ? 'verified'
+            : recd > 0
+              ? 'stitching'
+              : 'cutting';
+
+    const updatedLot = {
+      ...oldLot,
+      ...(isUnassigned ? { contractor_accepted: false, pending_deposit: null } : {}),
+      lot_no: Number(lot_no ?? oldLot.lot_no),
+      challan_no: Number(lot_no ?? oldLot.challan_no ?? oldLot.lot_no),
+      date: date ?? oldLot.date,
+      received_date: recd > 0 ? (received_date || oldLot.received_date || new Date().toISOString().slice(0, 10)) : (received_date || ''),
+      worker_id: worker_id ?? oldLot.worker_id,
+      worker_name: worker_name ?? oldLot.worker_name,
+      worker_hindi: worker_hindi ?? oldLot.worker_hindi,
+      code: code ?? oldLot.code,
+      size: size ?? oldLot.size,
+      given_qty: given,
+      pieces: given,
+      received_qty: recd,
+      rejection_qty: rej,
+      shortage_qty: short,
+      stitching_rate: rate,
+      wage_earned: recd * rate,
+      status: autoStatus,
+      closure_note: closure_note ?? oldLot.closure_note,
+      fabric_id: newFabId,
+      fabric_name: fabric_name ?? oldLot.fabric_name,
+      fabric_consumed_mtr: newFabMtr,
+      printer_name: printer_name !== undefined ? printer_name : oldLot.printer_name,
+      printer_status: printer_status !== undefined ? printer_status : oldLot.printer_status,
+    };
+
+    lots[idx] = updatedLot;
+    await writeStore(KEY, FILE, lots);
+    return NextResponse.json({ success: true, lot: updatedLot });
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const lotNo = searchParams.get('lot_no');
+    const lotNosParam = searchParams.get('lot_nos');
+
+    let lotNosToDelete: string[] = [];
+    if (lotNo) lotNosToDelete.push(String(lotNo));
+    if (lotNosParam) {
+      lotNosToDelete.push(...lotNosParam.split(',').map((s) => s.trim()).filter(Boolean));
+    }
+
+    try {
+      const text = await req.text();
+      if (text) {
+        const body = JSON.parse(text);
+        if (Array.isArray(body.lot_nos)) {
+          lotNosToDelete.push(...body.lot_nos.map((n: any) => String(n)));
+        }
+      }
+    } catch {
+      // ignore empty or non-JSON body
+    }
+
+    if (lotNosToDelete.length === 0) {
+      return NextResponse.json({ success: false, error: 'No lot_no or lot_nos provided' }, { status: 400 });
+    }
+
+    const deleteSet = new Set(lotNosToDelete);
+    const lots = await readStore<any[]>(KEY, FILE, []);
+    const filtered = lots.filter((l: any) => !deleteSet.has(String(l.lot_no)));
+    const deletedCount = lots.length - filtered.length;
+    await writeStore(KEY, FILE, filtered);
+    return NextResponse.json({ success: true, deletedCount });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
