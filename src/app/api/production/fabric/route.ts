@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { logAudit, moveToTrash } from '@/lib/audit';
 
 const FABRIC_KEY = 'jobwork:fabric';
 const FABRIC_FILE = 'fabric.json';
@@ -212,6 +213,13 @@ export async function POST(req: Request) {
       };
       fabricPayments.unshift(newPay);
       await writeStore(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, fabricPayments);
+      await logAudit(req, {
+        action: 'PAYMENT',
+        entity_type: 'fabric_payment',
+        entity_id: newPay.id,
+        label: `${newPay.id} → ${newPay.supplier}`,
+        details: `₹${newPay.amount} (${newPay.mode}) · ${newPay.fabric_name}`,
+      });
       return NextResponse.json({ success: true, payment: newPay });
     }
 
@@ -261,6 +269,13 @@ export async function POST(req: Request) {
       }
       fabrics.unshift(...created.reverse());
       await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
+      await logAudit(req, {
+        action: 'CREATE',
+        entity_type: 'fabric',
+        entity_id: created[0].id,
+        label: `${created.length} Fabric Item(s) · ${body.supplier || 'Vendor'}`,
+        details: created.map((c) => `${c.fabric_name} (${c.purchased_mtr} ${c.unit} @ ₹${c.rate_per_mtr})`).join(', '),
+      });
       return NextResponse.json({ success: true, fabrics: created, count: created.length });
     }
 
@@ -286,6 +301,13 @@ export async function POST(req: Request) {
 
     fabrics.unshift(newFabric);
     await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
+    await logAudit(req, {
+      action: 'CREATE',
+      entity_type: 'fabric',
+      entity_id: newFabric.id,
+      label: `${newFabric.fabric_name} (${newFabric.supplier || 'Vendor'})`,
+      details: `${newFabric.purchased_mtr} ${newFabric.unit} @ ₹${newFabric.rate_per_mtr} (${newFabric.stock_status})`,
+    });
     return NextResponse.json({ success: true, fabric: newFabric });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -325,30 +347,72 @@ export async function DELETE(req: Request) {
     const id = searchParams.get('id');
 
     if (paymentId) {
-      const fabricPayments = (await readStore<any[]>(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, [])).filter(
-        (p: any) => p.id !== paymentId
-      );
+      const all = await readStore<any[]>(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, []);
+      const target = all.find((p: any) => p.id === paymentId);
+      if (target) {
+        await moveToTrash(req, {
+          entity_type: 'fabric_payment',
+          entity_id: target.id,
+          label: `Fabric Payment ${target.id} · ₹${target.amount} → ${target.supplier}`,
+          store_key: FABRIC_PAYMENTS_KEY,
+          store_file: FABRIC_PAYMENTS_FILE,
+          data: target,
+        });
+      }
+      const fabricPayments = all.filter((p: any) => p.id !== paymentId);
       await writeStore(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, fabricPayments);
       return NextResponse.json({ success: true });
     }
 
     if (grId) {
-      const fabricGrs = (await readStore<any[]>(FABRIC_GRS_KEY, FABRIC_GRS_FILE, [])).filter(
-        (g: any) => g.id !== grId
-      );
+      const all = await readStore<any[]>(FABRIC_GRS_KEY, FABRIC_GRS_FILE, []);
+      const target = all.find((g: any) => g.id === grId);
+      if (target) {
+        await moveToTrash(req, {
+          entity_type: 'fabric_gr',
+          entity_id: target.id,
+          label: `Fabric GR ${target.id} · ${target.fabric_name} (${target.gr_qty} ${target.unit})`,
+          store_key: FABRIC_GRS_KEY,
+          store_file: FABRIC_GRS_FILE,
+          data: target,
+        });
+      }
+      const fabricGrs = all.filter((g: any) => g.id !== grId);
       await writeStore(FABRIC_GRS_KEY, FABRIC_GRS_FILE, fabricGrs);
       return NextResponse.json({ success: true });
     }
 
     if (vendorId) {
-      const vendors = (await readStore<any[]>(FABRIC_VENDORS_KEY, FABRIC_VENDORS_FILE, [])).filter(
-        (v: any) => v.id !== vendorId
-      );
+      const all = await readStore<any[]>(FABRIC_VENDORS_KEY, FABRIC_VENDORS_FILE, []);
+      const target = all.find((v: any) => v.id === vendorId);
+      if (target) {
+        await moveToTrash(req, {
+          entity_type: 'fabric_vendor',
+          entity_id: target.id,
+          label: `Vendor: ${target.name}`,
+          store_key: FABRIC_VENDORS_KEY,
+          store_file: FABRIC_VENDORS_FILE,
+          data: target,
+        });
+      }
+      const vendors = all.filter((v: any) => v.id !== vendorId);
       await writeStore(FABRIC_VENDORS_KEY, FABRIC_VENDORS_FILE, vendors);
       return NextResponse.json({ success: true });
     }
 
-    const fabrics = (await readStore<any[]>(FABRIC_KEY, FABRIC_FILE, [])).filter((f: any) => f.id !== id);
+    const allFabrics = await readStore<any[]>(FABRIC_KEY, FABRIC_FILE, []);
+    const targetFab = allFabrics.find((f: any) => f.id === id);
+    if (targetFab) {
+      await moveToTrash(req, {
+        entity_type: 'fabric',
+        entity_id: targetFab.id,
+        label: `Fabric: ${targetFab.fabric_name} (${targetFab.purchased_mtr} ${targetFab.unit || 'mtr'} · ${targetFab.supplier || ''})`,
+        store_key: FABRIC_KEY,
+        store_file: FABRIC_FILE,
+        data: targetFab,
+      });
+    }
+    const fabrics = allFabrics.filter((f: any) => f.id !== id);
     await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
     return NextResponse.json({ success: true });
   } catch (error: any) {

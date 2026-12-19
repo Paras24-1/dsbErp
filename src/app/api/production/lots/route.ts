@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { logAudit, moveToTrash } from '@/lib/audit';
 
 const KEY = 'jobwork:lots';
 const FILE = 'lots.json';
@@ -122,6 +123,13 @@ export async function POST(req: Request) {
 
       const updated = [single, ...existing];
       await writeStore(KEY, FILE, updated);
+      await logAudit(req, {
+        action: 'CREATE',
+        entity_type: 'lot',
+        entity_id: single.lot_no,
+        label: `Lot #${single.lot_no} (${single.code || 'Design'})`,
+        details: `${single.given_qty ?? single.pieces ?? 0} pcs · ${single.worker_name || 'Cut Only'}`,
+      });
       return NextResponse.json({ success: true, lot: single });
     }
   } catch (error: any) {
@@ -286,6 +294,14 @@ export async function PATCH(req: Request) {
     receipts.push(newReceipt);
     await writeStore(RECEIPTS_KEY, RECEIPTS_FILE, receipts);
 
+    await logAudit(req, {
+      action: 'RECEIVE',
+      entity_type: 'lot',
+      entity_id: lot.lot_no,
+      label: `Lot #${lot.lot_no} (${newReceipt.id})`,
+      details: `+${addRecd} Recd, +${addRej} Rej, +${addShort} Short → ${loc} (${lot.worker_name})`,
+    });
+
     return NextResponse.json({ success: true, lot, receipt: newReceipt });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -418,6 +434,13 @@ export async function PUT(req: Request) {
 
     lots[idx] = updatedLot;
     await writeStore(KEY, FILE, lots);
+    await logAudit(req, {
+      action: 'EDIT',
+      entity_type: 'lot',
+      entity_id: updatedLot.lot_no,
+      label: `Lot #${updatedLot.lot_no} (${updatedLot.code})`,
+      details: `${updatedLot.given_qty} given, ${updatedLot.received_qty} recd · ${updatedLot.worker_name || 'Unassigned'}`,
+    });
     return NextResponse.json({ success: true, lot: updatedLot });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -454,6 +477,17 @@ export async function DELETE(req: Request) {
 
     const deleteSet = new Set(lotNosToDelete);
     const lots = await readStore<any[]>(KEY, FILE, []);
+    const toDelete = lots.filter((l: any) => deleteSet.has(String(l.lot_no)));
+    for (const lot of toDelete) {
+      await moveToTrash(req, {
+        entity_type: 'lot',
+        entity_id: lot.lot_no,
+        label: `Lot #${lot.lot_no} · ${lot.code || ''} (${lot.given_qty ?? lot.pieces ?? 0} pcs · ${lot.worker_name || 'Unassigned'})`,
+        store_key: KEY,
+        store_file: FILE,
+        data: lot,
+      });
+    }
     const filtered = lots.filter((l: any) => !deleteSet.has(String(l.lot_no)));
     const deletedCount = lots.length - filtered.length;
     await writeStore(KEY, FILE, filtered);

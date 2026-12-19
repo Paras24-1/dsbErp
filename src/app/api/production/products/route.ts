@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { logAudit, moveToTrash } from '@/lib/audit';
 
 const KEY = 'jobwork:products';
 const FILE = 'custom_products.json';
@@ -31,6 +32,13 @@ export async function POST(req: Request) {
     };
     products.unshift(newProduct);
     await writeStore(KEY, FILE, products);
+    await logAudit(req, {
+      action: 'CREATE',
+      entity_type: 'product',
+      entity_id: newProduct.id,
+      label: `${newProduct.code} — ${newProduct.name}`,
+      details: `Mfg ₹${newProduct.job_work_rate} · Wholesale ₹${newProduct.wholesale_rate}`,
+    });
     return NextResponse.json({ success: true, product: newProduct });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -52,6 +60,13 @@ export async function PATCH(req: Request) {
       wholesale_rate: body.wholesale_rate !== undefined ? Number(body.wholesale_rate) : products[idx].wholesale_rate,
     };
     await writeStore(KEY, FILE, products);
+    await logAudit(req, {
+      action: 'EDIT',
+      entity_type: 'product',
+      entity_id: products[idx].id,
+      label: `${products[idx].code} — ${products[idx].name}`,
+      details: `Mfg ₹${products[idx].job_work_rate} · Wholesale ₹${products[idx].wholesale_rate}`,
+    });
     return NextResponse.json({ success: true, product: products[idx] });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -62,7 +77,19 @@ export async function DELETE(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
-    const products = (await readStore<any[]>(KEY, FILE, [])).filter((p: any) => p.id !== id);
+    const all = await readStore<any[]>(KEY, FILE, []);
+    const target = all.find((p: any) => p.id === id);
+    if (target) {
+      await moveToTrash(req, {
+        entity_type: 'product',
+        entity_id: target.id,
+        label: `Product: ${target.code} — ${target.name}`,
+        store_key: KEY,
+        store_file: FILE,
+        data: target,
+      });
+    }
+    const products = all.filter((p: any) => p.id !== id);
     await writeStore(KEY, FILE, products);
     return NextResponse.json({ success: true });
   } catch (error: any) {

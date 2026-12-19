@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { readStore, writeStore } from '@/lib/storage';
+import { logAudit, moveToTrash } from '@/lib/audit';
 
 const KEY = 'jobwork:users';
 const FILE = 'users.json';
@@ -197,6 +198,14 @@ export async function DELETE(req: Request) {
       }
     }
     const filtered = users.filter((u: any) => u.id !== id);
+    await moveToTrash(req, {
+      entity_type: 'user',
+      entity_id: target.id,
+      label: `User: ${target.name} (${target.role})`,
+      store_key: KEY,
+      store_file: FILE,
+      data: target,
+    });
     await writeStore(KEY, FILE, filtered);
     return NextResponse.json({ success: true });
   } catch (error: any) {

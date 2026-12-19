@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { logAudit, moveToTrash } from '@/lib/audit';
 
 const WORKERS_KEY = 'jobwork:workers';
 const LOTS_KEY = 'jobwork:lots';
@@ -117,6 +118,13 @@ export async function POST(req: Request) {
       };
       workers.push(newContractor);
       await writeStore(WORKERS_KEY, 'workers.json', workers);
+      await logAudit(req, {
+        action: 'CREATE',
+        entity_type: 'contractor',
+        entity_id: newContractor.id,
+        label: newContractor.name,
+        details: `${newContractor.role || 'Contractor'} · ${newContractor.hindi_name || ''}`,
+      });
       return NextResponse.json({ success: true, contractor: newContractor });
     }
 
@@ -135,6 +143,13 @@ export async function POST(req: Request) {
 
     payments.unshift(newPayment);
     await writeStore(PAYMENTS_KEY, 'payments.json', payments);
+    await logAudit(req, {
+      action: 'PAYMENT',
+      entity_type: 'payment',
+      entity_id: newPayment.id,
+      label: `${newPayment.id} → ${newPayment.worker_name}`,
+      details: `₹${newPayment.amount} (${newPayment.mode}) · ${newPayment.notes}`,
+    });
 
     return NextResponse.json({ success: true, payment: newPayment });
   } catch (error: any) {
@@ -149,17 +164,37 @@ export async function DELETE(req: Request) {
     const contractorId = searchParams.get('contractor_id');
 
     if (paymentId) {
-      const payments = (await readStore<any[]>(PAYMENTS_KEY, 'payments.json', [])).filter(
-        (p: any) => p.id !== paymentId
-      );
+      const allPayments = await readStore<any[]>(PAYMENTS_KEY, 'payments.json', []);
+      const target = allPayments.find((p: any) => p.id === paymentId);
+      if (target) {
+        await moveToTrash(req, {
+          entity_type: 'payment',
+          entity_id: target.id,
+          label: `Payment ${target.id} · ₹${target.amount} → ${target.worker_name}`,
+          store_key: PAYMENTS_KEY,
+          store_file: 'payments.json',
+          data: target,
+        });
+      }
+      const payments = allPayments.filter((p: any) => p.id !== paymentId);
       await writeStore(PAYMENTS_KEY, 'payments.json', payments);
       return NextResponse.json({ success: true });
     }
 
     if (contractorId) {
-      const workers = (await readStore<any[]>(WORKERS_KEY, 'workers.json', [])).filter(
-        (w: any) => w.id !== contractorId
-      );
+      const allWorkers = await readStore<any[]>(WORKERS_KEY, 'workers.json', []);
+      const target = allWorkers.find((w: any) => w.id === contractorId);
+      if (target) {
+        await moveToTrash(req, {
+          entity_type: 'contractor',
+          entity_id: target.id,
+          label: `Contractor: ${target.name} (${target.role || 'Stitching'})`,
+          store_key: WORKERS_KEY,
+          store_file: 'workers.json',
+          data: target,
+        });
+      }
+      const workers = allWorkers.filter((w: any) => w.id !== contractorId);
       await writeStore(WORKERS_KEY, 'workers.json', workers);
       return NextResponse.json({ success: true });
     }

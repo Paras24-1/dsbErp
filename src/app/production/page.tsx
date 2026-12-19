@@ -10,7 +10,7 @@ import {
   LayoutGrid, List, BarChart3, Sparkles, Check, X, Bot, Package,
   Store, Menu, IndianRupee, Hash, Gauge, Truck, BookOpen, Wallet,
   ArrowRight, Plus, Users, Calendar, Printer, Shirt, Trash2, Edit3,
-  ShieldCheck, Eye, EyeOff, Download, AlertTriangle
+  ShieldCheck, Eye, EyeOff, Download, AlertTriangle, Clock
 } from 'lucide-react';
 
 interface LotRow {
@@ -213,6 +213,7 @@ const NAV_ITEMS = [
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
   { id: 'users', label: 'Users & Access', icon: ShieldCheck, ownerOnly: true },
+  { id: 'audit', label: 'Activity & Trash', icon: Clock, ownerOnly: true },
 ];
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; dot: string }> = {
@@ -227,7 +228,7 @@ export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const isContractor = role === 'contractor';
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'assistant' | 'users'
+    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'assistant' | 'users' | 'audit'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -245,6 +246,36 @@ export default function ProductionPage() {
   const [isLoadingBackups, setIsLoadingBackups] = useState(false);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const restoreFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Activity Log & Soft-Delete Trash
+  const [auditLogs, setAuditLogs] = useState<Array<{
+    id: string;
+    timestamp: string;
+    actor_id: string;
+    actor_name: string;
+    actor_role: string;
+    action: string;
+    entity_type: string;
+    entity_id: string;
+    label: string;
+    details: string;
+  }>>([]);
+  const [trashItems, setTrashItems] = useState<Array<{
+    trash_id: string;
+    deleted_at: string;
+    deleted_by_id: string;
+    deleted_by_name: string;
+    deleted_by_role: string;
+    entity_type: string;
+    entity_id: string;
+    label: string;
+    data: any;
+  }>>([]);
+  const [auditSubTab, setAuditSubTab] = useState<'logs' | 'trash'>('logs');
+  const [auditUserFilter, setAuditUserFilter] = useState('ALL');
+  const [auditActionFilter, setAuditActionFilter] = useState('ALL');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [isLoadingAudit, setIsLoadingAudit] = useState(false);
 
   const requireActionPassword = (title: string, onSuccess: () => Promise<void> | void) => {
     setActionAuthPin('');
@@ -267,6 +298,71 @@ export default function ProductionPage() {
     a.click();
     URL.revokeObjectURL(url);
     showToast(`Exported ${filename}`);
+  };
+
+  const loadAuditAndTrash = async () => {
+    setIsLoadingAudit(true);
+    try {
+      const res = await fetch('/api/production/audit');
+      const json = await res.json();
+      if (json.success) {
+        setAuditLogs(json.logs || []);
+        setTrashItems(json.trash || []);
+      }
+    } finally {
+      setIsLoadingAudit(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeView === 'audit' && role === 'owner') {
+      loadAuditAndTrash();
+    }
+  }, [activeView, role]);
+
+  const handleRestoreTrashItem = async (item: { trash_id: string; label: string }) => {
+    const res = await fetch('/api/production/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restore_trash', trash_id: item.trash_id }),
+    });
+    const json = await res.json();
+    if (json.success) {
+      showToast(`Restored: ${item.label}`);
+      await Promise.all([loadAuditAndTrash(), fetchData()]);
+    } else {
+      showToast(json.error || 'Could not restore item');
+    }
+  };
+
+  const handlePermanentDeleteTrash = (item: { trash_id: string; label: string }) => {
+    requireActionPassword(`Permanently Delete ${item.label}`, async () => {
+      const res = await fetch('/api/production/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'permanent_delete', trash_id: item.trash_id }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast(`Permanently deleted: ${item.label}`);
+        await loadAuditAndTrash();
+      }
+    });
+  };
+
+  const handleEmptyTrash = () => {
+    requireActionPassword(`Delete ALL ${trashItems.length} Trash Items Permanently`, async () => {
+      const res = await fetch('/api/production/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'empty_trash' }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        showToast('Trash emptied permanently');
+        await loadAuditAndTrash();
+      }
+    });
   };
 
   const loadBackups = async () => {
@@ -2314,6 +2410,7 @@ export default function ProductionPage() {
     analytics: { title: 'Contractor Analytics', subtitle: 'Pending pieces & output breakdown across contractors' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
     users: { title: 'Users & Access Control (Owner Only)', subtitle: `${erpUsers.length} users · Manage PINs, roles, Edit & Delete permissions` },
+    audit: { title: 'Activity Log & Trash (Owner Only)', subtitle: `${auditLogs.length} logged actions · ${trashItems.length} soft-deleted items recoverable` },
   };
 
   const currentPage = PAGE_TITLES[activeView] || PAGE_TITLES.overview;
@@ -5610,6 +5707,216 @@ export default function ProductionPage() {
               </div>
             </div>
           )}
+
+          {/* ══════════════════════════════════════════════════════════════════
+              VIEW: ACTIVITY LOG & SOFT-DELETE TRASH (OWNER ONLY)
+          ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'audit' && role === 'owner' && (() => {
+            const uniqueActors = Array.from(new Set(auditLogs.map((l) => l.actor_name).filter(Boolean)));
+            const filteredLogs = auditLogs.filter((l) => {
+              if (auditUserFilter !== 'ALL' && l.actor_name !== auditUserFilter) return false;
+              if (auditActionFilter !== 'ALL' && l.action !== auditActionFilter) return false;
+              if (auditSearch.trim()) {
+                const q = auditSearch.toLowerCase();
+                return (
+                  (l.label || '').toLowerCase().includes(q) ||
+                  (l.details || '').toLowerCase().includes(q) ||
+                  (l.actor_name || '').toLowerCase().includes(q) ||
+                  (l.entity_type || '').toLowerCase().includes(q)
+                );
+              }
+              return true;
+            });
+
+            return (
+              <div className="px-6 pb-8 pt-4 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setAuditSubTab('logs')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                        auditSubTab === 'logs' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white border text-slate-600'
+                      }`}
+                      style={auditSubTab !== 'logs' ? { borderColor: '#e5e7eb' } : undefined}
+                    >
+                      User Activity Log ({auditLogs.length})
+                    </button>
+                    <button
+                      onClick={() => setAuditSubTab('trash')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+                        auditSubTab === 'trash' ? 'bg-rose-600 text-white shadow-sm' : 'bg-white border text-slate-600'
+                      }`}
+                      style={auditSubTab !== 'trash' ? { borderColor: '#e5e7eb' } : undefined}
+                    >
+                      Trash / Restore ({trashItems.length})
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={loadAuditAndTrash}
+                      disabled={isLoadingAudit}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAudit ? 'animate-spin' : ''}`} /> Refresh
+                    </button>
+                    {auditSubTab === 'trash' && trashItems.length > 0 && (
+                      <button
+                        onClick={handleEmptyTrash}
+                        className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold"
+                      >
+                        Empty Trash
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {auditSubTab === 'logs' ? (
+                  <>
+                    <div className="rounded-2xl border p-4 bg-white flex flex-wrap items-center gap-3" style={{ borderColor: '#e5e7eb' }}>
+                      <input
+                        value={auditSearch}
+                        onChange={(e) => setAuditSearch(e.target.value)}
+                        placeholder="Search by lot #, item, user, or details…"
+                        className="flex-1 min-w-[200px] px-3 py-2 text-xs rounded-xl border outline-none"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                      <select
+                        value={auditUserFilter}
+                        onChange={(e) => setAuditUserFilter(e.target.value)}
+                        className="px-3 py-2 text-xs font-semibold rounded-xl border bg-white"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        <option value="ALL">All Users</option>
+                        {uniqueActors.map((a) => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={auditActionFilter}
+                        onChange={(e) => setAuditActionFilter(e.target.value)}
+                        className="px-3 py-2 text-xs font-semibold rounded-xl border bg-white"
+                        style={{ borderColor: '#e5e7eb' }}
+                      >
+                        <option value="ALL">All Actions</option>
+                        {['CREATE', 'EDIT', 'RECEIVE', 'PAYMENT', 'DELETE', 'RESTORE', 'PERMANENT_DELETE'].map((act) => (
+                          <option key={act} value={act}>{act}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr style={{ background: '#f9fafb' }}>
+                              {['Time', 'User', 'Action', 'Type', 'Item', 'Details'].map((h) => (
+                                <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase" style={{ fontSize: 10 }}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {filteredLogs.slice(0, 200).map((l) => {
+                              const badge =
+                                l.action === 'DELETE' || l.action === 'PERMANENT_DELETE'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : l.action === 'RESTORE'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : l.action === 'PAYMENT' || l.action === 'RECEIVE'
+                                      ? 'bg-emerald-50 text-emerald-700'
+                                      : l.action === 'EDIT'
+                                        ? 'bg-sky-50 text-sky-700'
+                                        : 'bg-indigo-50 text-indigo-700';
+                              return (
+                                <tr key={l.id} className="hover:bg-slate-50">
+                                  <td className="px-4 py-2.5 text-slate-500 whitespace-nowrap">
+                                    {new Date(l.timestamp).toLocaleString('en-IN')}
+                                  </td>
+                                  <td className="px-4 py-2.5 whitespace-nowrap">
+                                    <span className="font-bold text-slate-900">{l.actor_name}</span>
+                                    <span className="ml-1.5 text-[10px] uppercase font-semibold text-slate-400">({l.actor_role})</span>
+                                  </td>
+                                  <td className="px-4 py-2.5">
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${badge}`}>{l.action}</span>
+                                  </td>
+                                  <td className="px-4 py-2.5 uppercase text-[10px] font-bold text-slate-500">{l.entity_type}</td>
+                                  <td className="px-4 py-2.5 font-bold text-slate-800">{l.label}</td>
+                                  <td className="px-4 py-2.5 text-slate-600">{l.details || '—'}</td>
+                                </tr>
+                              );
+                            })}
+                            {filteredLogs.length === 0 && (
+                              <tr>
+                                <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                                  No activity logged yet. Any new entry, edit, receive, payment, or delete will appear here with user name &amp; timestamp.
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr style={{ background: '#f9fafb' }}>
+                            {['Deleted At', 'Deleted By', 'Type', 'Item Details', 'Actions'].map((h) => (
+                              <th key={h} className="px-4 py-3 text-left font-semibold text-slate-500 uppercase" style={{ fontSize: 10 }}>{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {trashItems.map((t) => (
+                            <tr key={t.trash_id} className="hover:bg-slate-50">
+                              <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
+                                {new Date(t.deleted_at).toLocaleString('en-IN')}
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <span className="font-bold text-slate-900">{t.deleted_by_name}</span>
+                                <span className="ml-1.5 text-[10px] uppercase text-slate-400">({t.deleted_by_role})</span>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-slate-100 text-slate-700">
+                                  {t.entity_type}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 font-bold text-slate-800">{t.label}</td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    onClick={() => handleRestoreTrashItem(t)}
+                                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                                  >
+                                    Restore
+                                  </button>
+                                  <button
+                                    onClick={() => handlePermanentDeleteTrash(t)}
+                                    className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 font-semibold"
+                                  >
+                                    Delete Forever
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {trashItems.length === 0 && (
+                            <tr>
+                              <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                                Trash is empty. Deleted lots, payments, contractors, fabric, and products will safely land here for 1-click restore.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Mobile Bottom Navigation Bar */}
           <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t flex items-center justify-around py-1.5 px-2 shadow-lg print:hidden" style={{ borderColor: '#e5e7eb' }}>

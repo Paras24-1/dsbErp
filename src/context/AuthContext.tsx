@@ -59,6 +59,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       console.error('Error reading auth state from localStorage:', e);
     }
+
+    if (typeof window === 'undefined') return;
+    const origFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.startsWith('/api/production/')) {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.name) {
+              const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+              if (!headers.has('x-erp-user')) {
+                headers.set(
+                  'x-erp-user',
+                  encodeURIComponent(JSON.stringify({ id: parsed.id || '', name: parsed.name, role: parsed.role || 'staff' }))
+                );
+              }
+              return origFetch(input, { ...init, headers });
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return origFetch(input, init);
+    };
+    return () => {
+      window.fetch = origFetch;
+    };
   }, []);
 
   const loginWithPin = async (
