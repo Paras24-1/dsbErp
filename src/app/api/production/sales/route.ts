@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { requireAuth } from '@/lib/auth';
 
 const SALES_KEY = 'jobwork:sales';
 const SALES_FILE = 'sales_dispatch.json';
@@ -39,7 +40,9 @@ function updatePartyBalances(data: any) {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   try {
     const data = await getData();
     updatePartyBalances(data);
@@ -50,6 +53,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const data = await getData();

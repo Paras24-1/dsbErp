@@ -5,7 +5,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import LayoutShell from '@/components/LayoutShell';
 
 export const metadata: Metadata = {
-  title: 'JobWork Pro | Garment Job-Work & Contractor ERP',
+  title: 'JOBWORK ERP | Garment Job-Work & Contractor ERP',
   description:
     'Garment Job-Work & Contractor Management ERP — Track pieces given vs received, contractor payments, daily day book, payment parchi printing, and product catalog.',
 };

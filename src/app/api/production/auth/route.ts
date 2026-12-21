@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { readStore, writeStore } from '@/lib/storage';
+import { getSession, setSessionCookie, clearSessionCookie, SessionUser } from '@/lib/auth';
 
 const KEY = 'jobwork:users';
 const FILE = 'users.json';
@@ -21,6 +22,20 @@ const DEFAULT_OWNER = [
     active: true,
   },
 ];
+
+export async function GET(req: Request) {
+  const session = await getSession(req);
+  if (!session) {
+    return NextResponse.json({ success: true, authenticated: false, user: null });
+  }
+  return NextResponse.json({ success: true, authenticated: true, user: session });
+}
+
+export async function DELETE() {
+  const res = NextResponse.json({ success: true });
+  clearSessionCookie(res);
+  return res;
+}
 
 export async function POST(req: Request) {
   try {
@@ -67,21 +82,24 @@ export async function POST(req: Request) {
           ? 'Floor Supervisor'
           : 'Production Manager';
 
-      return NextResponse.json({
+      const sessionUser: SessionUser = {
+        id: matched.id,
+        name: matched.name,
+        email: matched.email || undefined,
+        role: matched.role,
+        title: roleLabel,
+        canEdit: matched.role === 'owner' ? true : Boolean(matched.canEdit),
+        canDelete: matched.role === 'owner' ? true : Boolean(matched.canDelete),
+        canPay: matched.role === 'owner' ? true : Boolean(matched.canPay),
+        allowedSections: matched.role === 'owner' ? undefined : Array.isArray(matched.allowedSections) ? matched.allowedSections : undefined,
+        loginTime: new Date().toISOString(),
+      };
+      const res = NextResponse.json({
         success: true,
-        user: {
-          id: matched.id,
-          name: matched.name,
-          email: matched.email || undefined,
-          role: matched.role,
-          title: roleLabel,
-          canEdit: matched.role === 'owner' ? true : Boolean(matched.canEdit),
-          canDelete: matched.role === 'owner' ? true : Boolean(matched.canDelete),
-          canPay: matched.role === 'owner' ? true : Boolean(matched.canPay),
-          allowedSections: matched.role === 'owner' ? undefined : Array.isArray(matched.allowedSections) ? matched.allowedSections : undefined,
-          loginTime: new Date().toISOString(),
-        },
+        user: sessionUser,
       });
+      setSessionCookie(res, sessionUser);
+      return res;
     }
 
     if (cleanEmail) {
@@ -108,21 +126,24 @@ export async function POST(req: Request) {
     const matchedContractor = workers.find((w: any) => w.pin && String(w.pin) === cleanPin) || null;
 
     if (matchedContractor) {
-      return NextResponse.json({
+      const contractorUser: SessionUser = {
+        id: matchedContractor.id,
+        name: matchedContractor.name,
+        role: 'contractor',
+        title: 'Job-Work Contractor (View Only)',
+        contractorId: matchedContractor.id,
+        contractorName: matchedContractor.name,
+        canEdit: false,
+        canDelete: false,
+        canPay: false,
+        loginTime: new Date().toISOString(),
+      };
+      const res = NextResponse.json({
         success: true,
-        user: {
-          id: matchedContractor.id,
-          name: matchedContractor.name,
-          role: 'contractor',
-          title: 'Job-Work Contractor (View Only)',
-          contractorId: matchedContractor.id,
-          contractorName: matchedContractor.name,
-          canEdit: false,
-          canDelete: false,
-          canPay: false,
-          loginTime: new Date().toISOString(),
-        },
+        user: contractorUser,
       });
+      setSessionCookie(res, contractorUser);
+      return res;
     }
 
     return NextResponse.json({ success: false, error: 'Invalid PIN. Please check with the Owner.' }, { status: 401 });

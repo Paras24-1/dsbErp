@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { readStore } from '@/lib/storage';
 import fs from 'fs';
 import path from 'path';
+import { requireAuth } from '@/lib/auth';
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'AIzaSyCTlYjv1J9GaRc527VxdNUswUJEGQWWl9M';
 
@@ -23,6 +24,8 @@ function extractJson(text: string): any {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'] });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const rawImage = body.image;

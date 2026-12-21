@@ -23,9 +23,6 @@ export default function AuthModal() {
       const nextPin = pin + digit;
       setPin(nextPin);
       setErrorMsg('');
-      if (nextPin.length === 4) {
-        attemptLogin(nextPin);
-      }
     }
   };
 
@@ -127,8 +124,8 @@ export default function AuthModal() {
 
         {loginMode === 'pin' ? (
           <>
-            <div className="flex justify-center space-x-3 mb-4">
-              {[0, 1, 2, 3].map((idx) => (
+            <div className="flex justify-center flex-wrap gap-2 mb-4">
+              {Array.from({ length: Math.max(4, pin.length) }).map((_, idx) => (
                 <div
                   key={idx}
                   className={`w-10 h-12 rounded-xl border-2 flex items-center justify-center text-xl font-mono font-bold transition-all ${
@@ -178,6 +175,21 @@ export default function AuthModal() {
                 ⌫
               </button>
             </div>
+            <button
+              type="button"
+              disabled={pin.length < 4 || isLoggingIn}
+              onClick={async () => {
+                setIsLoggingIn(true);
+                try {
+                  await attemptLogin(pin);
+                } finally {
+                  setIsLoggingIn(false);
+                }
+              }}
+              className="w-full max-w-[240px] mx-auto block py-2.5 mt-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm transition disabled:opacity-40"
+            >
+              {isLoggingIn ? 'Verifying…' : 'Unlock with PIN'}
+            </button>
           </>
         ) : (
           <form onSubmit={handleEmailLogin} className="space-y-3">

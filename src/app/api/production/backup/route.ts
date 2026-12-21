@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore, listSupabaseBackupKeys } from '@/lib/storage';
+import { requireAuth } from '@/lib/auth';
 
 const CORE_STORES: Array<{ field: string; key: string; file: string; defaultVal: any }> = [
   { field: 'lots', key: 'jobwork:lots', file: 'lots.json', defaultVal: [] },
@@ -15,7 +16,9 @@ const CORE_STORES: Array<{ field: string; key: string; file: string; defaultVal:
   { field: 'users', key: 'jobwork:users', file: 'users.json', defaultVal: [] },
 ];
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner'] });
+  if (auth.error) return auth.error;
   try {
     const rows = await listSupabaseBackupKeys();
     const snapshots = rows.map((r) => {
@@ -45,6 +48,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner'] });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const action = body.action;

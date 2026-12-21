@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { requireAuth } from '@/lib/auth';
 
 const ratesFilePath = path.join(process.cwd(), 'src/data/production/rates.json');
 
@@ -9,7 +10,9 @@ function getRates() {
   return JSON.parse(fs.readFileSync(ratesFilePath, 'utf-8'));
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   try {
     const rates = getRates();
     return NextResponse.json({ success: true, rates });
@@ -19,6 +22,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager'], requireEdit: true });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     let rates = getRates();

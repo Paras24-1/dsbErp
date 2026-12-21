@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { requireAuth } from '@/lib/auth';
 import { logAudit, moveToTrash } from '@/lib/audit';
 
 const KEY = 'jobwork:products';
 const FILE = 'custom_products.json';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   try {
     const products = await readStore<any[]>(KEY, FILE, []);
     return NextResponse.json({ success: true, products });
@@ -15,6 +18,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const products = await readStore<any[]>(KEY, FILE, []);
@@ -46,6 +51,8 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const products = await readStore<any[]>(KEY, FILE, []);
@@ -74,6 +81,8 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireDelete: true });
+  if (auth.error) return auth.error;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { requireAuth } from '@/lib/auth';
 import { logAudit, moveToTrash } from '@/lib/audit';
 
 const WORKERS_KEY = 'jobwork:workers';
 const LOTS_KEY = 'jobwork:lots';
 const PAYMENTS_KEY = 'jobwork:payments';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   try {
     const [workers, lots, payments] = await Promise.all([
       readStore<any[]>(WORKERS_KEY, 'workers.json', []),
@@ -72,8 +75,10 @@ export async function GET() {
       const totalPaid = workerPayments.reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
       const pendingBalance = grossEarned - totalPaid;
 
+      const { pin, ...safeWorker } = w;
       return {
-        ...w,
+        ...safeWorker,
+        ...(auth.session.role === 'owner' ? { pin } : {}),
         total_pieces: totalGiven,
         total_given: totalGiven,
         total_received: totalReceived,
@@ -92,6 +97,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
 
@@ -158,6 +165,8 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireDelete: true });
+  if (auth.error) return auth.error;
   try {
     const { searchParams } = new URL(req.url);
     const paymentId = searchParams.get('payment_id');
