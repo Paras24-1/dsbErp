@@ -104,6 +104,13 @@ export async function POST(req: Request) {
 
     users.push(newUser);
     await writeStore(KEY, FILE, users);
+    await logAudit(req, {
+      action: 'CREATE',
+      entity_type: 'user',
+      entity_id: newUser.id,
+      label: `User: ${newUser.name} (${newUser.role})`,
+      details: `Created user with role=${newUser.role}, edit=${newUser.canEdit}, delete=${newUser.canDelete}, pay=${newUser.canPay}`,
+    });
     return NextResponse.json({ success: true, user: sanitizeUser(newUser) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -149,22 +156,35 @@ export async function PATCH(req: Request) {
       }
     }
 
-    const nextPin = body.pin !== undefined ? String(body.pin).trim() || undefined : users[idx].pin;
+    const nextPin =
+      body.clearPin === true
+        ? undefined
+        : body.pin !== undefined && String(body.pin).trim() !== ''
+        ? String(body.pin).trim()
+        : users[idx].pin;
     const nextEmail = body.email !== undefined ? String(body.email).trim().toLowerCase() || undefined : users[idx].email;
     const nextPassword = body.password && String(body.password).trim() ? String(body.password).trim() : '';
     if (nextPassword && nextPassword.length < 4) {
       return NextResponse.json({ success: false, error: 'Password must be at least 4 characters' }, { status: 400 });
     }
     const nextPasswordHash = nextPassword ? hashPassword(nextPassword) : users[idx].passwordHash;
+    const hasEffectivePassword = Boolean(nextPasswordHash || (!nextPassword && users[idx].password));
 
-    if (!nextPin && (!nextEmail || !nextPasswordHash)) {
+    if (body.email !== undefined && nextEmail && !hasEffectivePassword) {
+      return NextResponse.json(
+        { success: false, error: 'Password is required when Email is set' },
+        { status: 400 }
+      );
+    }
+
+    if (!nextPin && (!nextEmail || !hasEffectivePassword)) {
       return NextResponse.json(
         { success: false, error: 'User must keep either a PIN or Email + Password' },
         { status: 400 }
       );
     }
 
-    users[idx] = {
+    const updatedUser: any = {
       ...users[idx],
       name: body.name !== undefined ? String(body.name).trim() : users[idx].name,
       email: nextEmail,
@@ -182,8 +202,19 @@ export async function PATCH(req: Request) {
           : users[idx].allowedSections,
       active: nextActive,
     };
+    if (nextPassword) {
+      delete updatedUser.password;
+    }
+    users[idx] = updatedUser;
 
     await writeStore(KEY, FILE, users);
+    await logAudit(req, {
+      action: 'EDIT',
+      entity_type: 'user',
+      entity_id: updatedUser.id,
+      label: `User: ${updatedUser.name} (${updatedUser.role})`,
+      details: `Updated user (active=${updatedUser.active !== false}, edit=${updatedUser.canEdit}, delete=${updatedUser.canDelete}, pay=${updatedUser.canPay})`,
+    });
     return NextResponse.json({ success: true, user: sanitizeUser(users[idx]) });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

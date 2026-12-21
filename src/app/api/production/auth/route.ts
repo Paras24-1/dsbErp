@@ -39,7 +39,8 @@ export async function DELETE() {
 
 export async function POST(req: Request) {
   try {
-    const { pin, email, password } = await req.json();
+    const body = await req.json();
+    const { pin, email, password, action } = body;
     const cleanPin = String(pin || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
     const cleanPassword = String(password || '').trim();
@@ -48,6 +49,24 @@ export async function POST(req: Request) {
     if (!Array.isArray(users) || users.length === 0) {
       users = DEFAULT_OWNER;
       await writeStore(KEY, FILE, DEFAULT_OWNER);
+    }
+
+    // Server-side Owner PIN verification for sensitive UI actions (Edit/Delete confirm modal)
+    if (action === 'verify_owner_pin') {
+      if (!cleanPin) {
+        return NextResponse.json({ success: false, error: 'Please enter the Owner PIN.' }, { status: 400 });
+      }
+      const ownerMatch = users.find(
+        (u: any) =>
+          u.role === 'owner' &&
+          u.active !== false &&
+          u.pin &&
+          String(u.pin) === cleanPin
+      );
+      if (!ownerMatch) {
+        return NextResponse.json({ success: false, error: 'Incorrect Owner PIN.' }, { status: 403 });
+      }
+      return NextResponse.json({ success: true });
     }
 
     let matched: any = null;

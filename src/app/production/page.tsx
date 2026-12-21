@@ -174,9 +174,10 @@ interface ErpUser {
   id: string;
   name: string;
   email?: string;
+  hasPin?: boolean;
   hasPassword?: boolean;
   role: 'owner' | 'manager' | 'staff';
-  pin: string;
+  pin?: string;
   canEdit: boolean;
   canDelete: boolean;
   canPay: boolean;
@@ -1156,7 +1157,7 @@ export default function ProductionPage() {
       setUsrEmail(u.email || '');
       setUsrPassword('');
       setUsrRole(u.role);
-      setUsrPin(u.pin || '');
+      setUsrPin('');
       setUsrCanEdit(u.canEdit);
       setUsrCanDelete(u.canDelete);
       setUsrCanPay(u.canPay);
@@ -1173,7 +1174,7 @@ export default function ProductionPage() {
       showToast('Enter user name');
       return;
     }
-    if (!cleanPin && (!cleanEmail || (!cleanPassword && !editingUser?.hasPassword))) {
+    if (!cleanPin && !editingUser?.hasPin && (!cleanEmail || (!cleanPassword && !editingUser?.hasPassword))) {
       showToast('Enter either a 4+ digit PIN or Email + Password');
       return;
     }
@@ -1193,7 +1194,7 @@ export default function ProductionPage() {
         email: cleanEmail,
         ...(cleanPassword ? { password: cleanPassword } : {}),
         role: usrRole,
-        pin: cleanPin,
+        ...(cleanPin ? { pin: cleanPin } : {}),
         canEdit: usrRole === 'owner' ? true : usrCanEdit,
         canDelete: usrRole === 'owner' ? true : usrCanDelete,
         canPay: usrRole === 'owner' ? true : usrCanPay,
@@ -1981,6 +1982,10 @@ export default function ProductionPage() {
   }, [customProducts]);
 
   const openAddProduct = () => {
+    if (!canEdit) {
+      showToast('View-only access: you cannot add products.');
+      return;
+    }
     setEditingProduct(null);
     setProdCode('');
     setProdName('');
@@ -2069,6 +2074,10 @@ export default function ProductionPage() {
   };
 
   const openAddLotModal = () => {
+    if (!canEdit) {
+      showToast('View-only access: you cannot issue lots.');
+      return;
+    }
     const maxLot = lots.reduce((max, l) => Math.max(max, Number(l.lot_no) || 0), 100);
     setNewLotNo(String(maxLot + 1));
     if (contractors.length > 0 && !contractors.some((c) => c.id === newLotContractorId)) {
@@ -2082,6 +2091,10 @@ export default function ProductionPage() {
   };
 
   const openReceiveModal = (targetLot?: LotRow) => {
+    if (!canEdit) {
+      showToast('View-only access: you cannot receive lots.');
+      return;
+    }
     const pendingLots = lots.filter((l) => getPending(l) > 0 && !isCutOnlyLot(l));
     const chosen = targetLot || pendingLots[0] || null;
     if (!chosen) {
@@ -2605,20 +2618,28 @@ export default function ProductionPage() {
                 </div>
               ) : (
                 <>
-                  <button
-                    onClick={() => setShowFabricModal(true)}
-                    className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                    style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Fabric Purchase</span>
-                  </button>
+                  {!canEdit && !canPay && !canDelete && (
+                    <div className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>View Only</span>
+                    </div>
+                  )}
+                  {canEdit && (
+                    <button
+                      onClick={() => setShowFabricModal(true)}
+                      className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                      style={{ background: 'linear-gradient(135deg,#0ea5e9,#0284c7)' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Fabric Purchase</span>
+                    </button>
+                  )}
                   {canPay && (
                     <button
                       onClick={() => {
                         if (contractors.length === 0) {
                           showToast('Please add a contractor first!');
-                          setShowAddContractorModal(true);
+                          if (canEdit) setShowAddContractorModal(true);
                           return;
                         }
                         const first = contractors[0];
@@ -2634,22 +2655,26 @@ export default function ProductionPage() {
                       <span>Payment</span>
                     </button>
                   )}
-                  <button
-                    onClick={openAddLotModal}
-                    className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Issue Lot</span>
-                  </button>
-                  <button
-                    onClick={() => openReceiveModal()}
-                    className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
-                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Receive</span>
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={openAddLotModal}
+                      className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Issue Lot</span>
+                    </button>
+                  )}
+                  {canEdit && (
+                    <button
+                      onClick={() => openReceiveModal()}
+                      className="flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3.5 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
+                      style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Receive</span>
+                    </button>
+                  )}
                   <button
                     onClick={handleExportFullPdf}
                     className="flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl text-white transition shadow-sm hover:opacity-95"
@@ -2729,17 +2754,19 @@ export default function ProductionPage() {
                     <div className="text-sm font-black text-indigo-950">Welcome to JOBWORK ERP — Ready to Start</div>
                     <p className="text-xs text-indigo-700 mt-1">Set up your business in 3 quick steps: add your contractors, add your product styles &amp; rates, then issue your first lot.</p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button onClick={() => setShowAddContractorModal(true)} className="px-3.5 py-2 rounded-xl text-xs font-bold text-white" style={{ background: '#4f46e5' }}>
-                      1. + Add Contractor
-                    </button>
-                    <button onClick={() => { setActiveView('products'); openAddProduct(); }} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-indigo-700 border" style={{ borderColor: '#c7d2fe' }}>
-                      2. + Add Product
-                    </button>
-                    <button onClick={openAddLotModal} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">
-                      3. + Issue First Lot
-                    </button>
-                  </div>
+                  {canEdit && (
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={() => setShowAddContractorModal(true)} className="px-3.5 py-2 rounded-xl text-xs font-bold text-white" style={{ background: '#4f46e5' }}>
+                        1. + Add Contractor
+                      </button>
+                      <button onClick={() => { setActiveView('products'); openAddProduct(); }} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-indigo-700 border" style={{ borderColor: '#c7d2fe' }}>
+                        2. + Add Product
+                      </button>
+                      <button onClick={openAddLotModal} className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white">
+                        3. + Issue First Lot
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
               {/* Quick Tiles */}
@@ -3644,10 +3671,12 @@ export default function ProductionPage() {
                     {ocrSuccess && extractedRows.length > 0 && (
                       <>
                         <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-xl">{extractedRows.length} rows extracted</span>
-                        <button onClick={handleCommitLots} className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-sm text-white bg-emerald-500">
-                          <Check className="w-4 h-4" />
-                          {commitSuccess ? 'Saved!' : 'Commit to JOBWORK ERP'}
-                        </button>
+                        {canEdit && (
+                          <button onClick={handleCommitLots} className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-sm text-white bg-emerald-500">
+                            <Check className="w-4 h-4" />
+                            {commitSuccess ? 'Saved!' : 'Commit to JOBWORK ERP'}
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -3714,7 +3743,7 @@ export default function ProductionPage() {
                   >
                     <Download className="w-3.5 h-3.5" /> Export CSV
                   </button>
-                  {!isContractor && (
+                  {!isContractor && canEdit && (
                     <button
                       onClick={() => setShowAddContractorModal(true)}
                       className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
@@ -3768,7 +3797,7 @@ export default function ProductionPage() {
                   <Users className="w-10 h-10 text-indigo-400 mx-auto" />
                   <div className="text-sm font-bold text-slate-900">No Contractors Added Yet</div>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your job-work contractors (Stitching, Printer, Embroidery, Smocking, Button, Washing, Press) to start issuing lots and tracking balances.</p>
-                  {!isContractor && (
+                  {!isContractor && canEdit && (
                     <button onClick={() => setShowAddContractorModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
                       <Plus className="w-4 h-4" /> Add Your First Contractor
                     </button>
@@ -4297,22 +4326,26 @@ export default function ProductionPage() {
                   >
                     <Download className="w-3.5 h-3.5" /> Export CSV
                   </button>
-                  <button
-                    onClick={() => setShowAddFabVendorModal(true)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
-                  >
-                    <Plus className="w-4 h-4" /> Add Fabric Vendor
-                  </button>
-                  <button
-                    onClick={() => {
-                      if (!fabSupplier && fabricVendors.length > 0) setFabSupplier(fabricVendors[0].name);
-                      setShowFabricModal(true);
-                    }}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
-                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                  >
-                    <Plus className="w-4 h-4" /> Purchase Fabric
-                  </button>
+                  {canEdit && (
+                    <>
+                      <button
+                        onClick={() => setShowAddFabVendorModal(true)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold text-indigo-700 bg-indigo-50 border-indigo-200 hover:bg-indigo-100"
+                      >
+                        <Plus className="w-4 h-4" /> Add Fabric Vendor
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (!fabSupplier && fabricVendors.length > 0) setFabSupplier(fabricVendors[0].name);
+                          setShowFabricModal(true);
+                        }}
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                        style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                      >
+                        <Plus className="w-4 h-4" /> Purchase Fabric
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -4860,9 +4893,11 @@ export default function ProductionPage() {
                   <Layers className="w-10 h-10 text-indigo-400 mx-auto" />
                   <div className="text-sm font-bold text-slate-900">No Fabric Stock Added Yet</div>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">Add a fabric purchase (e.g. 5,000 mtr). When you issue lots and enter meters consumed, remaining stock updates automatically.</p>
-                  <button onClick={() => setShowFabricModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
-                    <Plus className="w-4 h-4" /> Add First Fabric Purchase
-                  </button>
+                  {canEdit && (
+                    <button onClick={() => setShowFabricModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                      <Plus className="w-4 h-4" /> Add First Fabric Purchase
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -5239,20 +5274,24 @@ export default function ProductionPage() {
                   >
                     <Download className="w-3.5 h-3.5" /> Export CSV
                   </button>
-                  <button
-                    onClick={() => setShowFabricModal(true)}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
-                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
-                  >
-                    <Layers className="w-4 h-4" /> Create Fabric
-                  </button>
-                  <button
-                    onClick={openAddProduct}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
-                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                  >
-                    <Plus className="w-4 h-4" /> Add New Product
-                  </button>
+                  {canEdit && (
+                    <>
+                      <button
+                        onClick={() => setShowFabricModal(true)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                        style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                      >
+                        <Layers className="w-4 h-4" /> Create Fabric
+                      </button>
+                      <button
+                        onClick={openAddProduct}
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
+                        style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                      >
+                        <Plus className="w-4 h-4" /> Add New Product
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -5261,9 +5300,11 @@ export default function ProductionPage() {
                   <Shirt className="w-10 h-10 text-indigo-400 mx-auto" />
                   <div className="text-sm font-bold text-slate-900">No Products Added Yet</div>
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">Add your own garment styles, job-work rates, wholesale rates, and photos. They automatically appear as presets when issuing lots.</p>
-                  <button onClick={openAddProduct} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
-                    <Plus className="w-4 h-4" /> Add Your First Product
-                  </button>
+                  {canEdit && (
+                    <button onClick={openAddProduct} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                      <Plus className="w-4 h-4" /> Add Your First Product
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -5507,14 +5548,14 @@ export default function ProductionPage() {
                   >
                     <Download className="w-3.5 h-3.5" /> Export CSV
                   </button>
-                  <button
-                    onClick={() => setShowPins((s) => !s)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-600 bg-white hover:bg-slate-50"
+                  <span
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold text-slate-500 bg-slate-50"
                     style={{ borderColor: '#e5e7eb' }}
+                    title="PINs are protected server-side and never sent to the browser"
                   >
-                    {showPins ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    {showPins ? 'Hide PINs' : 'Show PINs'}
-                  </button>
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    PINs Protected
+                  </span>
                   <button
                     onClick={openAddUser}
                     className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm"
@@ -5560,7 +5601,7 @@ export default function ProductionPage() {
                               <div className="text-[10px] text-slate-400">No email login</div>
                             )}
                             <div className="font-mono font-bold text-xs">
-                              PIN: {u.pin ? (showPins ? u.pin : '••••') : '—'}
+                              PIN: {u.hasPin ? '•••• (Set)' : '—'}
                             </div>
                           </td>
                           <td className="px-4 py-3">
@@ -7683,8 +7724,10 @@ export default function ProductionPage() {
                     <input value={usrName} onChange={(e) => setUsrName(e.target.value)} placeholder="e.g. Amit Manager" className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Quick PIN (4–8 digits)</label>
-                    <input value={usrPin} onChange={(e) => setUsrPin(e.target.value)} maxLength={8} placeholder="e.g. 2004 (or leave blank)" className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                    <label className="text-xs font-semibold text-slate-700 mb-1 block">
+                      {editingUser?.hasPin ? 'New PIN (blank = keep)' : 'Quick PIN (4–8 digits)'}
+                    </label>
+                    <input value={usrPin} onChange={(e) => setUsrPin(e.target.value)} maxLength={8} placeholder={editingUser?.hasPin ? '•••• (keep current)' : 'e.g. 2004 (or leave blank)'} className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -8383,16 +8426,29 @@ export default function ProductionPage() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const entered = actionAuthPin.trim();
-                  const ownerPins = erpUsers.filter((u) => u.role === 'owner' && u.pin).map((u) => String(u.pin));
-                  if (entered !== EDIT_DELETE_PASS && !ownerPins.includes(entered)) {
-                    setActionAuthError('Incorrect password! Please contact the Owner.');
+                  if (!entered) {
+                    setActionAuthError('Please enter the Owner PIN.');
                     return;
                   }
                   setIsVerifyingAction(true);
+                  setActionAuthError('');
                   try {
+                    const verifyRes = await fetch('/api/production/auth', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      credentials: 'same-origin',
+                      body: JSON.stringify({ action: 'verify_owner_pin', pin: entered }),
+                    });
+                    const verifyJson = await verifyRes.json();
+                    if (!verifyRes.ok || !verifyJson.success) {
+                      setActionAuthError(verifyJson.error || 'Incorrect Owner PIN! Please contact the Owner.');
+                      return;
+                    }
                     const fn = actionAuthModal.onSuccess;
                     setActionAuthModal(null);
                     await fn();
+                  } catch {
+                    setActionAuthError('Could not verify PIN. Please try again.');
                   } finally {
                     setIsVerifyingAction(false);
                   }
@@ -8406,7 +8462,7 @@ export default function ProductionPage() {
                       <span>Do you want to delete this account?</span>
                     </div>
                     <div className="text-[11px] text-rose-600">
-                      This will permanently remove <b>{actionAuthModal.title.replace(/^Delete\s*/i, '')}</b> and cannot be undone.
+                      This will move <b>{actionAuthModal.title.replace(/^Delete\s*/i, '')}</b> to Trash. The Owner can restore it anytime from Audit &amp; Trash.
                     </div>
                   </div>
                 )}
