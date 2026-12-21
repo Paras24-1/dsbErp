@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { readStore, writeStore } from '@/lib/storage';
+import { requireAuth } from '@/lib/auth';
 
 const KEY = 'jobwork:users';
 const FILE = 'users.json';
@@ -10,10 +11,11 @@ function hashPassword(pw: string) {
 }
 
 function sanitizeUser(u: any) {
-  const { passwordHash, password, ...rest } = u;
+  const { passwordHash, password, pin, ...rest } = u;
   return {
     ...rest,
     email: u.email || '',
+    hasPin: Boolean(pin),
     hasPassword: Boolean(passwordHash || password),
     allowedSections: Array.isArray(u.allowedSections) ? u.allowedSections : undefined,
   };
@@ -41,7 +43,9 @@ async function getUsers() {
   return users;
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner'] });
+  if (auth.error) return auth.error;
   try {
     const users = await getUsers();
     return NextResponse.json({ success: true, users: users.map(sanitizeUser) });
@@ -51,6 +55,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner'] });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const users = await getUsers();
@@ -104,6 +110,8 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner'] });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const users = await getUsers();
@@ -182,6 +190,8 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner'] });
+  if (auth.error) return auth.error;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

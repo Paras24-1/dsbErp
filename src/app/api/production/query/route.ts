@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { readStore } from '@/lib/storage';
+import { requireAuth } from '@/lib/auth';
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const rawQuery = body.query || body.question || '';

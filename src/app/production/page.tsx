@@ -397,7 +397,7 @@ export default function ProductionPage() {
     doc.rect(0, 0, pageW, 56, 'F');
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(16);
-    doc.text('Production ERP ERP — Full Dashboard Report', 28, 28);
+    doc.text('JOBWORK ERP — Full Dashboard Report', 28, 28);
     doc.setFontSize(9);
     doc.setTextColor(165, 180, 252);
     doc.text(`Generated: ${new Date().toLocaleString('en-IN')} | Lots: ${lots.length} | Karigars / Units: ${contractors.length} | Fabrics: ${fabrics.length}`, 28, 44);
@@ -823,7 +823,7 @@ export default function ProductionPage() {
   const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'bot'; text: string; time: string }>>([
     {
       sender: 'bot',
-      text: 'Namaste! I am your Production ERP AI Assistant.\n\nOnce you add contractors and issue lots, ask me anything:\n• "Show pending contractor dues"\n• "Pending job work summary"\n• "Top contractors"',
+      text: 'Namaste! I am your JOBWORK ERP AI Assistant.\n\nOnce you add contractors and issue lots, ask me anything:\n• "Show pending contractor dues"\n• "Pending job work summary"\n• "Top contractors"',
       time: 'Just now',
     },
   ]);
@@ -2321,7 +2321,7 @@ export default function ProductionPage() {
   const currentPage = PAGE_TITLES[activeView] || PAGE_TITLES.overview;
 
   return (
-    <ErpGate pageTitle="Job-Work & Manufacturer ERP" pageSubtitle="Karigar / Unit Tracking, Given vs Received & Payments" requiredRole="manager">
+    <ErpGate pageTitle="JOBWORK ERP" pageSubtitle="Karigar / Unit Tracking, Given vs Received & Payments" requiredRole="manager">
       <div className="flex h-screen overflow-hidden" style={{ background: '#F0F2F7', fontFamily: 'Inter, system-ui, sans-serif' }}>
 
         {/* Toast */}
@@ -2381,7 +2381,7 @@ export default function ProductionPage() {
             </div>
             {(!sidebarCollapsed || mobileMenuOpen) && (
               <div className="ml-3 overflow-hidden">
-                <div className="text-white font-bold text-sm leading-none">Production ERP</div>
+                <div className="text-white font-bold text-sm leading-none">JOBWORK ERP</div>
                 <div className="text-xs mt-0.5 font-medium" style={{ color: '#a5b4fc' }}>Manufacturer ERP</div>
               </div>
             )}
@@ -2631,7 +2631,7 @@ export default function ProductionPage() {
               {lots.length === 0 && contractors.length === 0 && (
                 <div className="rounded-2xl border p-6 bg-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4" style={{ borderColor: '#c7d2fe', background: 'linear-gradient(135deg,#eef2ff,#f5f3ff)' }}>
                   <div>
-                    <div className="text-sm font-black text-indigo-950">Welcome to Production ERP ERP — Ready to Start</div>
+                    <div className="text-sm font-black text-indigo-950">Welcome to JOBWORK ERP — Ready to Start</div>
                     <p className="text-xs text-indigo-700 mt-1">Set up your business in 3 quick steps: add your contractors, add your product styles &amp; rates, then issue your first lot.</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -3565,7 +3565,7 @@ export default function ProductionPage() {
                         <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-xl">{extractedRows.length} rows extracted</span>
                         <button onClick={handleCommitLots} className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl font-semibold text-sm text-white bg-emerald-500">
                           <Check className="w-4 h-4" />
-                          {commitSuccess ? 'Saved!' : 'Commit to Job-Work ERP'}
+                          {commitSuccess ? 'Saved!' : 'Commit to JOBWORK ERP'}
                         </button>
                       </>
                     )}

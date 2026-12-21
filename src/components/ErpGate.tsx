@@ -37,7 +37,7 @@ export default function ErpGate({
   pageTitle,
   pageSubtitle
 }: ErpGateProps) {
-  const { isAuthenticated, role, user, loginWithPin, loginWithCredentials, logout } = useAuth();
+  const { isAuthenticated, isLoading, role, user, loginWithPin, loginWithCredentials, logout } = useAuth();
   const [loginMode, setLoginMode] = useState<'pin' | 'email'>('pin');
   const [pin, setPin] = useState('');
   const [emailInput, setEmailInput] = useState('');
@@ -52,9 +52,6 @@ export default function ErpGate({
       const nextPin = pin + digit;
       setPin(nextPin);
       setErrorMsg('');
-      if (nextPin.length === 4) {
-        attemptLogin(nextPin);
-      }
     }
   };
 
@@ -100,6 +97,16 @@ export default function ErpGate({
     }
   };
 
+  // Wait for server-side session verification before showing login screen
+  if (isLoading) {
+    return (
+      <div className="min-h-[85vh] bg-slate-900 text-white flex flex-col items-center justify-center p-6">
+        <div className="w-10 h-10 border-4 border-amber-500/30 border-t-amber-500 rounded-full animate-spin mb-3" />
+        <p className="text-xs font-semibold text-slate-400">Verifying session…</p>
+      </div>
+    );
+  }
+
   // If not authenticated, render the secure ERP Access Gate
   if (!isAuthenticated) {
     return (
@@ -119,7 +126,7 @@ export default function ErpGate({
               </span>
             </div>
             <h1 className="text-2xl font-black tracking-tight text-white">
-              Production ERP Suite
+              JOBWORK ERP
             </h1>
             <p className="text-xs text-slate-400 max-w-xs mx-auto">
               Garment Production Lots, Karigars, Line Production, Day Book &amp; Product Master
@@ -173,11 +180,11 @@ export default function ErpGate({
             <>
               {/* PIN Input Display */}
               <div className={`mb-6 ${shake ? 'animate-bounce' : ''}`}>
-                <div className="flex justify-center space-x-3 mb-2">
-                  {[0, 1, 2, 3].map((idx) => (
+                <div className="flex justify-center flex-wrap gap-2.5 mb-2">
+                  {Array.from({ length: Math.max(4, pin.length) }).map((_, idx) => (
                     <div
                       key={idx}
-                      className={`w-12 h-14 rounded-xl border-2 flex items-center justify-center text-2xl font-mono font-bold transition-all ${
+                      className={`w-11 h-14 rounded-xl border-2 flex items-center justify-center text-2xl font-mono font-bold transition-all ${
                         pin.length > idx
                           ? 'border-amber-500 bg-amber-500/20 text-amber-400 scale-105'
                           : 'border-slate-800 bg-slate-900/60 text-slate-600'
@@ -226,6 +233,21 @@ export default function ErpGate({
                   ⌫
                 </button>
               </div>
+              <button
+                type="button"
+                disabled={pin.length < 4 || isLoggingIn}
+                onClick={async () => {
+                  setIsLoggingIn(true);
+                  try {
+                    await attemptLogin(pin);
+                  } finally {
+                    setIsLoggingIn(false);
+                  }
+                }}
+                className="w-full max-w-[280px] mx-auto block py-3 mb-6 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm transition disabled:opacity-40"
+              >
+                {isLoggingIn ? 'Verifying…' : 'Unlock with PIN'}
+              </button>
             </>
           ) : (
             <form onSubmit={handleEmailLogin} className={`space-y-4 mb-6 ${shake ? 'animate-bounce' : ''}`}>
@@ -319,7 +341,7 @@ export default function ErpGate({
               href="/production"
               className="w-full bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold py-2.5 rounded-xl text-xs transition"
             >
-              Back to Factory Production ERP
+              Back to JOBWORK ERP
             </Link>
           </div>
         </div>

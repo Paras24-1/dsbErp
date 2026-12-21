@@ -21,6 +21,7 @@ export interface AuthUser {
 
 interface AuthContextType {
   isAuthenticated: boolean;
+  isLoading: boolean;
   role: UserRole;
   user: AuthUser | null;
   canEdit: boolean;
@@ -28,7 +29,7 @@ interface AuthContextType {
   canPay: boolean;
   loginWithPin: (pin: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
   loginWithCredentials: (email: string, password: string) => Promise<{ success: boolean; error?: string; role?: UserRole }>;
-  logout: () => void;
+  logout: () => Promise<void>;
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
@@ -40,25 +41,41 @@ const STORAGE_KEY = 'jobwork_erp_auth_session';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    // Always clean up legacy untrusted localStorage session
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed && (parsed.role === 'owner' || parsed.role === 'manager' || parsed.role === 'staff' || parsed.role === 'contractor')) {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {}
+
+    fetch('/api/production/auth', { method: 'GET', cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((json) => {
+        if (!active) return;
+        if (json?.authenticated && json.user) {
           setUser({
-            ...parsed,
-            canEdit: parsed.role === 'owner' ? true : Boolean(parsed.canEdit),
-            canDelete: parsed.role === 'owner' ? true : Boolean(parsed.canDelete),
-            canPay: parsed.role === 'owner' ? true : Boolean(parsed.canPay),
+            ...json.user,
+            canEdit: json.user.role === 'owner' ? true : Boolean(json.user.canEdit),
+            canDelete: json.user.role === 'owner' ? true : Boolean(json.user.canDelete),
+            canPay: json.user.role === 'owner' ? true : Boolean(json.user.canPay),
           });
+        } else {
+          setUser(null);
         }
-      }
-    } catch (e) {
-      console.error('Error reading auth state from localStorage:', e);
-    }
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const loginWithPin = async (
@@ -69,12 +86,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/production/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({ pin: cleanPin }),
       });
       const json = await res.json();
       if (json.success && json.user) {
         setUser(json.user);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(json.user));
         return { success: true, role: json.user.role };
       }
       return { success: false, error: json.error || 'Invalid PIN code' };
@@ -91,12 +108,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/production/auth', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
         body: JSON.stringify({ email: email.trim(), password }),
       });
       const json = await res.json();
       if (json.success && json.user) {
         setUser(json.user);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(json.user));
         return { success: true, role: json.user.role };
       }
       return { success: false, error: json.error || 'Invalid email or password' };
@@ -105,10 +122,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
     setUser(null);
     try {
       localStorage.removeItem(STORAGE_KEY);
+      await fetch('/api/production/auth', { method: 'DELETE', credentials: 'same-origin' });
     } catch (e) {
       console.error(e);
     }
@@ -124,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         isAuthenticated,
+        isLoading,
         role,
         user,
         canEdit,

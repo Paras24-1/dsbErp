@@ -37,7 +37,7 @@ export default function Header() {
               Your Business Name · Direct Manufacturing
             </span>
             <span className="text-indigo-500">•</span>
-            <span className="text-indigo-200">Production ERP &amp; Digital Showroom</span>
+            <span className="text-indigo-200">JOBWORK ERP &amp; Digital Showroom</span>
             <span className="text-indigo-500">•</span>
             <span className="text-amber-300 font-bold">Custom Branding Ready</span>
           </div>
@@ -113,7 +113,7 @@ export default function Header() {
                   style={{ background: '#eef2ff', color: '#4f46e5', border: '1px solid #c7d2fe' }}
                 >
                   <Factory className="w-3.5 h-3.5 flex-shrink-0" />
-                  Factory ERP
+                  JOBWORK ERP
                 </Link>
                 <Link
                   href="/dispatch"
@@ -231,7 +231,7 @@ export default function Header() {
                     </button>
                   </div>
                   {[
-                    { href: '/production', label: '🏭 Factory Production ERP' },
+                    { href: '/production', label: '🏭 JOBWORK ERP' },
                     { href: '/dispatch', label: '📦 Dispatch & Accounts' },
                     ...(role === 'owner' ? [{ href: '/admin', label: '⚙️ Owner Admin' }] : []),
                   ].map(({ href, label }) => (

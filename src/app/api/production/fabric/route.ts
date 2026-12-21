@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { readStore, writeStore } from '@/lib/storage';
+import { requireAuth } from '@/lib/auth';
 
 const FABRIC_KEY = 'jobwork:fabric';
 const FABRIC_FILE = 'fabric.json';
@@ -12,7 +13,9 @@ const FABRIC_GRS_FILE = 'fabric_grs.json';
 const LOTS_KEY = 'jobwork:lots';
 const LOTS_FILE = 'lots.json';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
   try {
     const [fabrics, lots, fabricPayments, savedVendors, fabricGrs] = await Promise.all([
       readStore<any[]>(FABRIC_KEY, FABRIC_FILE, []),
@@ -127,6 +130,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
 
@@ -293,6 +298,8 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const fabrics = await readStore<any[]>(FABRIC_KEY, FABRIC_FILE, []);
@@ -317,6 +324,8 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireDelete: true });
+  if (auth.error) return auth.error;
   try {
     const { searchParams } = new URL(req.url);
     const paymentId = searchParams.get('payment_id');

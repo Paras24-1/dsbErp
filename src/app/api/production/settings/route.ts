@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import { requireAuth } from '@/lib/auth';
 
 const settingsPath = path.join(process.cwd(), 'src/data/production/settings.json');
 
@@ -18,7 +19,9 @@ function getSettings() {
   return JSON.parse(raw);
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'] });
+  if (auth.error) return auth.error;
   try {
     const settings = getSettings();
     return NextResponse.json({ success: true, settings });
@@ -28,6 +31,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireAuth(req, { roles: ['owner'] });
+  if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const current = getSettings();
