@@ -1,4 +1,5 @@
 import { readStore, writeStore } from '@/lib/storage';
+import { getSession } from '@/lib/auth';
 
 export const AUDIT_KEY = 'jobwork:audit_logs';
 export const AUDIT_FILE = 'audit_logs.json';
@@ -11,23 +12,21 @@ export interface AuditActor {
   role: string;
 }
 
-export function getActorFromReq(req: Request): AuditActor {
+export async function getActorFromReq(req: Request): Promise<AuditActor> {
+  // Always trust the signed HttpOnly session cookie, never the spoofable x-erp-user header
   try {
-    const raw = req.headers.get('x-erp-user');
-    if (raw) {
-      const parsed = JSON.parse(decodeURIComponent(raw));
-      if (parsed && parsed.name) {
-        return {
-          id: String(parsed.id || 'UNKNOWN'),
-          name: String(parsed.name),
-          role: String(parsed.role || 'staff'),
-        };
-      }
+    const session = await getSession(req);
+    if (session && session.name) {
+      return {
+        id: String(session.id || 'UNKNOWN'),
+        name: String(session.name),
+        role: String(session.role || 'staff'),
+      };
     }
   } catch {
     // fallback below
   }
-  return { id: 'USR-OWNER', name: 'Owner / System', role: 'owner' };
+  return { id: 'USR-SYSTEM', name: 'System', role: 'system' };
 }
 
 export async function logAudit(
@@ -41,7 +40,7 @@ export async function logAudit(
   }
 ): Promise<void> {
   try {
-    const actor = 'headers' in reqOrActor ? getActorFromReq(reqOrActor) : reqOrActor;
+    const actor = 'headers' in reqOrActor ? await getActorFromReq(reqOrActor) : reqOrActor;
     const logs = await readStore<any[]>(AUDIT_KEY, AUDIT_FILE, []);
     logs.unshift({
       id: `LOG-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -74,7 +73,7 @@ export async function moveToTrash(
   }
 ): Promise<void> {
   try {
-    const actor = 'headers' in reqOrActor ? getActorFromReq(reqOrActor) : reqOrActor;
+    const actor = 'headers' in reqOrActor ? await getActorFromReq(reqOrActor) : reqOrActor;
     const trash = await readStore<any[]>(TRASH_KEY, TRASH_FILE, []);
     trash.unshift({
       trash_id: `TRSH-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,

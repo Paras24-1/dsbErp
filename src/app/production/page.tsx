@@ -6627,7 +6627,7 @@ export default function ProductionPage() {
                         <span className="font-mono text-slate-600">{lot.code}</span>
                         <span className="text-slate-500 mr-auto">G: {getGiven(lot)} · R: {getReceived(lot)} · P: <b className="text-amber-600">{p}</b></span>
                         <span className="font-bold text-emerald-600">₹{lot.wage_earned.toLocaleString('en-IN')}</span>
-                        {!isContractor && p > 0 && (
+                        {!isContractor && canEdit && p > 0 && (
                           <button
                             onClick={() => { setShowPassbookModal(false); openReceiveModal(lot); }}
                             className="px-2 py-1 rounded-lg text-[10px] font-bold text-white"

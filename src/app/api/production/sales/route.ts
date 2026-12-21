@@ -41,7 +41,7 @@ function updatePartyBalances(data: any) {
 }
 
 export async function GET(req: Request) {
-  const auth = await requireAuth(req);
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'] });
   if (auth.error) return auth.error;
   try {
     const data = await getData();
@@ -53,12 +53,26 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'] });
   if (auth.error) return auth.error;
   try {
     const body = await req.json();
     const data = await getData();
     const action = body.action;
+
+    const session = auth.session;
+    const isOwner = session.role === 'owner';
+    if (action === 'delete_direct_purchase') {
+      if (!isOwner && !session.canDelete) {
+        return NextResponse.json({ success: false, error: 'Delete permission required.' }, { status: 403 });
+      }
+    } else if (action === 'add_payment') {
+      if (!isOwner && !session.canPay) {
+        return NextResponse.json({ success: false, error: 'Payment permission required.' }, { status: 403 });
+      }
+    } else if (!isOwner && !session.canEdit) {
+      return NextResponse.json({ success: false, error: 'Edit permission required.' }, { status: 403 });
+    }
 
     if (action === 'create_order') {
       const order = body.order;

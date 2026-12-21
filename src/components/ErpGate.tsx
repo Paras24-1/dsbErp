@@ -26,6 +26,7 @@ import {
 interface ErpGateProps {
   children: React.ReactNode;
   requiredRole?: 'owner' | 'manager';
+  disallowContractor?: boolean;
   pageTitle: string;
   pageSubtitle?: string;
 }
@@ -33,6 +34,7 @@ interface ErpGateProps {
 export default function ErpGate({
   children,
   requiredRole = 'manager',
+  disallowContractor = false,
   pageTitle,
   pageSubtitle
 }: ErpGateProps) {
@@ -311,6 +313,30 @@ export default function ErpGate({
               <span>Return to Public Wholesale Showroom</span>
             </Link>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // If authenticated as a contractor and this module disallows contractor access (e.g. Dispatch & Sales)
+  if (disallowContractor && role === 'contractor') {
+    return (
+      <div className="min-h-[70vh] bg-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-slate-200 shadow-xl text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h2 className="text-2xl font-black text-slate-900">Staff Access Required</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            You are signed in as <strong>{user?.name}</strong> (Job-Work Contractor, View Only).
+            Sales, Dispatch &amp; Party Accounts are restricted to internal staff and management.
+          </p>
+          <Link
+            href="/production"
+            className="inline-block w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 rounded-xl text-xs transition"
+          >
+            Return to My Contractor Portal
+          </Link>
         </div>
       </div>
     );

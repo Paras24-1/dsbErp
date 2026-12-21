@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { requireAuth } from '@/lib/auth';
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'AIzaSyCTlYjv1J9GaRc527VxdNUswUJEGQWWl9M';
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 
 function extractJson(text: string): any {
   if (!text) return null;
@@ -26,6 +26,12 @@ function extractJson(text: string): any {
 export async function POST(req: Request) {
   const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'] });
   if (auth.error) return auth.error;
+  if (!GEMINI_API_KEY) {
+    return NextResponse.json(
+      { success: false, error: 'GEMINI_API_KEY is not configured in environment variables.' },
+      { status: 500 }
+    );
+  }
   try {
     const body = await req.json();
     const rawImage = body.image;

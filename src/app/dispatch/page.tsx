@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import ErpGate from '@/components/ErpGate';
+import { useAuth } from '@/context/AuthContext';
 import {
   Package, Truck, Printer, Plus, Search, CheckCircle2,
   Building2, CreditCard, RefreshCw, Factory, IndianRupee,
@@ -119,6 +120,7 @@ const NAV_ITEMS = [
 ];
 
 export default function DispatchPortalPage() {
+  const { canEdit, canPay, canDelete } = useAuth();
   const [activeView, setActiveView] = useState<'inventory' | 'dispatch' | 'accounting'>('dispatch');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -643,6 +645,7 @@ export default function DispatchPortalPage() {
       pageTitle="Inventory, Dispatch & Party Accounts"
       pageSubtitle="Ready Stock, Party-Wise Dispatch & Party Ledgers"
       requiredRole="manager"
+      disallowContractor
     >
       <div className="flex h-screen overflow-hidden" style={{ background: '#F0F2F7', fontFamily: 'Inter, system-ui, sans-serif' }}>
         {toast && (
@@ -743,45 +746,54 @@ export default function DispatchPortalPage() {
               <p className="text-xs text-slate-500 mt-0.5">{currentPage.subtitle}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => {
-                  if (!cgrParty && parties.length > 0) setCgrParty(parties[0].name);
-                  if (!cgrProduct && inventoryRows.length > 0) setCgrProduct(inventoryRows[0].code);
-                  setShowCustomerGrModal(true);
-                }}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-rose-50"
-                style={{ borderColor: '#fecdd3', color: '#be123c' }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Customer GR (Return)
-              </button>
-              <button
-                onClick={() => {
-                  if (!trProduct && inventoryRows.length > 0) setTrProduct(inventoryRows[0].code);
-                  setShowTransferModal(true);
-                }}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-slate-50"
-                style={{ borderColor: '#e5e7eb', color: '#0f172a' }}
-              >
-                <RefreshCw className="w-3.5 h-3.5 text-indigo-600" />
-                Stock Transfer (Shop ↔ Warehouse)
-              </button>
-              <button
-                onClick={() => setShowDirectPurchaseModal(true)}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-slate-50"
-                style={{ borderColor: '#e5e7eb', color: '#0f172a' }}
-              >
-                <Plus className="w-3.5 h-3.5 text-emerald-600" />
-                Direct Purchase (Ready Goods)
-              </button>
-              <button
-                onClick={() => setActiveView('dispatch')}
-                className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl text-white transition"
-                style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Dispatch to Party
-              </button>
+              {!canEdit && !canPay && !canDelete && (
+                <div className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
+                  <span>View Only</span>
+                </div>
+              )}
+              {canEdit && (
+                <>
+                  <button
+                    onClick={() => {
+                      if (!cgrParty && parties.length > 0) setCgrParty(parties[0].name);
+                      if (!cgrProduct && inventoryRows.length > 0) setCgrProduct(inventoryRows[0].code);
+                      setShowCustomerGrModal(true);
+                    }}
+                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-rose-50"
+                    style={{ borderColor: '#fecdd3', color: '#be123c' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Customer GR (Return)
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (!trProduct && inventoryRows.length > 0) setTrProduct(inventoryRows[0].code);
+                      setShowTransferModal(true);
+                    }}
+                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb', color: '#0f172a' }}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-indigo-600" />
+                    Stock Transfer (Shop ↔ Warehouse)
+                  </button>
+                  <button
+                    onClick={() => setShowDirectPurchaseModal(true)}
+                    className="flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-xl border transition hover:bg-slate-50"
+                    style={{ borderColor: '#e5e7eb', color: '#0f172a' }}
+                  >
+                    <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                    Direct Purchase (Ready Goods)
+                  </button>
+                  <button
+                    onClick={() => setActiveView('dispatch')}
+                    className="flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-xl text-white transition"
+                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Dispatch to Party
+                  </button>
+                </>
+              )}
               <button
                 onClick={fetchData}
                 className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-xl border transition hover:bg-slate-50"
@@ -887,28 +899,34 @@ export default function DispatchPortalPage() {
                             <td className="px-4 py-3 font-black text-emerald-600">{item.availablePcs.toLocaleString('en-IN')} pcs</td>
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-1.5">
-                                <button
-                                  onClick={() => {
-                                    setTrProduct(item.code);
-                                    setShowTransferModal(true);
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border text-slate-700 hover:bg-slate-50"
-                                  style={{ borderColor: '#e5e7eb' }}
-                                >
-                                  Transfer
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setDispatchProduct(item.code);
-                                    setUseCustomProduct(false);
-                                    setDispatchQty(item.availablePcs > 0 ? String(item.availablePcs) : '');
-                                    setActiveView('dispatch');
-                                  }}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
-                                  style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                                >
-                                  <Truck className="w-3 h-3" /> Dispatch
-                                </button>
+                                {canEdit ? (
+                                  <>
+                                    <button
+                                      onClick={() => {
+                                        setTrProduct(item.code);
+                                        setShowTransferModal(true);
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border text-slate-700 hover:bg-slate-50"
+                                      style={{ borderColor: '#e5e7eb' }}
+                                    >
+                                      Transfer
+                                    </button>
+                                    <button
+                                      onClick={() => {
+                                        setDispatchProduct(item.code);
+                                        setUseCustomProduct(false);
+                                        setDispatchQty(item.availablePcs > 0 ? String(item.availablePcs) : '');
+                                        setActiveView('dispatch');
+                                      }}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold text-white"
+                                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                                    >
+                                      <Truck className="w-3 h-3" /> Dispatch
+                                    </button>
+                                  </>
+                                ) : (
+                                  <span className="text-[11px] font-semibold text-slate-400">View Only</span>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -926,15 +944,17 @@ export default function DispatchPortalPage() {
                     <div className="text-sm font-bold text-slate-900">Stock Transfer Register ({stockTransfers.length})</div>
                     <div className="text-xs text-slate-500">All stock movements between Warehouse and Shop</div>
                   </div>
-                  <button
-                    onClick={() => {
-                      if (!trProduct && inventoryRows.length > 0) setTrProduct(inventoryRows[0].code);
-                      setShowTransferModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" /> New Stock Transfer
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => {
+                        if (!trProduct && inventoryRows.length > 0) setTrProduct(inventoryRows[0].code);
+                        setShowTransferModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> New Stock Transfer
+                    </button>
+                  )}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
@@ -975,13 +995,15 @@ export default function DispatchPortalPage() {
                     <div className="text-sm font-bold text-slate-900">Direct Purchase Ready Goods ({directPurchases.length})</div>
                     <div className="text-xs text-slate-500">Outside ready-made goods bought directly for warehouse stock</div>
                   </div>
-                  <button
-                    onClick={() => setShowDirectPurchaseModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white"
-                    style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add Direct Purchase
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => setShowDirectPurchaseModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white"
+                      style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add Direct Purchase
+                    </button>
+                  )}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
@@ -1022,6 +1044,7 @@ export default function DispatchPortalPage() {
           {!loading && activeView === 'dispatch' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
               {/* Direct Party-Wise Dispatch Form */}
+              {canEdit ? (
               <form onSubmit={handleDispatchToParty} className="rounded-2xl border bg-white p-5 space-y-4" style={{ borderColor: '#e5e7eb' }}>
                 <div className="flex items-center justify-between">
                   <div>
@@ -1195,6 +1218,11 @@ export default function DispatchPortalPage() {
                   </button>
                 </div>
               </form>
+              ) : (
+                <div className="rounded-2xl border bg-amber-50/70 p-4 text-xs text-amber-800 font-semibold flex items-center gap-2" style={{ borderColor: '#fde68a' }}>
+                  <span>View-Only Access: You can view inventory, dispatch history, and party ledgers, but cannot create new dispatches or stock entries.</span>
+                </div>
+              )}
 
               {/* Party-Wise Dispatch History */}
               <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
@@ -1285,7 +1313,7 @@ export default function DispatchPortalPage() {
                               </td>
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-1.5">
-                                  {!isPaid && party && (
+                                  {!isPaid && party && canPay && (
                                     <button
                                       onClick={() => {
                                         setSelectedPartyForPay(party);
@@ -1434,19 +1462,21 @@ export default function DispatchPortalPage() {
                         </div>
                       </div>
 
-                      <button
-                        onClick={() => {
-                          setSelectedPartyForPay(p);
-                          setPaymentAmount(p.balance_due > 0 ? String(p.balance_due) : '');
-                          setShowPaymentModal(true);
-                        }}
-                        className="w-full py-2 rounded-xl text-xs font-bold text-white transition flex items-center justify-center gap-1.5"
-                        style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        Enter Credit Payment
-                      </button>
-                      {hasDue && (
+                      {canPay && (
+                        <button
+                          onClick={() => {
+                            setSelectedPartyForPay(p);
+                            setPaymentAmount(p.balance_due > 0 ? String(p.balance_due) : '');
+                            setShowPaymentModal(true);
+                          }}
+                          className="w-full py-2 rounded-xl text-xs font-bold text-white transition flex items-center justify-center gap-1.5"
+                          style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          Enter Credit Payment
+                        </button>
+                      )}
+                      {hasDue && canEdit && (
                         <button
                           onClick={() => {
                             setCgrParty(p.name);
@@ -1511,16 +1541,18 @@ export default function DispatchPortalPage() {
                     <div className="text-sm font-bold text-slate-900">Customer GR (Goods Return) Register ({customerGrs.length})</div>
                     <div className="text-xs text-slate-500">Returned goods credit party balance and add pieces back to Warehouse/Shop inventory</div>
                   </div>
-                  <button
-                    onClick={() => {
-                      if (!cgrParty && parties.length > 0) setCgrParty(parties[0].name);
-                      if (!cgrProduct && inventoryRows.length > 0) setCgrProduct(inventoryRows[0].code);
-                      setShowCustomerGrModal(true);
-                    }}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700"
-                  >
-                    + Record Customer GR
-                  </button>
+                  {canEdit && (
+                    <button
+                      onClick={() => {
+                        if (!cgrParty && parties.length > 0) setCgrParty(parties[0].name);
+                        if (!cgrProduct && inventoryRows.length > 0) setCgrProduct(inventoryRows[0].code);
+                        setShowCustomerGrModal(true);
+                      }}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700"
+                    >
+                      + Record Customer GR
+                    </button>
+                  )}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">

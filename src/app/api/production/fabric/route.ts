@@ -131,10 +131,18 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'] });
   if (auth.error) return auth.error;
   try {
     const body = await req.json();
+    const isOwner = auth.session.role === 'owner';
+    if (body.action === 'pay_fabric') {
+      if (!isOwner && !auth.session.canPay) {
+        return NextResponse.json({ success: false, error: 'Payment permission required.' }, { status: 403 });
+      }
+    } else if (!isOwner && !auth.session.canEdit) {
+      return NextResponse.json({ success: false, error: 'Edit permission required.' }, { status: 403 });
+    }
 
     if (body.action === 'add_vendor') {
       const name = String(body.name || '').trim();
