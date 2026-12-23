@@ -2286,7 +2286,7 @@ export default function ProductionPage() {
             `Given Pcs: ${given} pcs`,
             `Rate: ₹${rate}/pc`,
             payload.printer_name ? `Via Printer/Process: ${payload.printer_name}` : '',
-            payload.fabric_name ? `Fabric: ${payload.fabric_name} (${payload.fabric_consumed_mtr || 0})` : '',
+            payload.fabric_name ? `Fabric: ${payload.fabric_name}` : '',
           ]
             .filter(Boolean)
             .join('\n');
