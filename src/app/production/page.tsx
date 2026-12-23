@@ -2083,9 +2083,14 @@ export default function ProductionPage() {
     if (contractors.length > 0 && !contractors.some((c) => c.id === newLotContractorId)) {
       setNewLotContractorId(contractors[0].id);
     }
-    const availableFab = fabrics.find((f) => f.remaining_mtr > 0) || fabrics[0];
-    if (availableFab && !newLotFabricId) {
-      setNewLotFabricId(availableFab.id);
+    const availableFab = fabrics.find((f) => (Number(f.remaining_mtr) || 0) > 0);
+    const currentFab1Valid = fabrics.some((f) => f.id === newLotFabricId && (Number(f.remaining_mtr) || 0) > 0);
+    if (!currentFab1Valid) {
+      setNewLotFabricId(availableFab ? availableFab.id : '');
+    }
+    const currentFab2Valid = fabrics.some((f) => f.id === newLotFabric2Id && (Number(f.remaining_mtr) || 0) > 0);
+    if (!currentFab2Valid && newLotFabric2Id) {
+      setNewLotFabric2Id('');
     }
     setShowAddLotModal(true);
   };
@@ -6783,17 +6788,18 @@ export default function ProductionPage() {
 
                 {/* Fabric Selection & Meters Used (Required for Cutting) */}
                 {(() => {
-                  const chosenFab = fabrics.find((f) => f.id === newLotFabricId);
+                  const availableFabrics = fabrics.filter((f) => (Number(f.remaining_mtr) || 0) > 0);
+                  const chosenFab = availableFabrics.find((f) => f.id === newLotFabricId);
                   const reqMtr = Number(newLotFabricMtr) || 0;
                   const isLackOfStock =
-                    fabrics.length === 0 ||
+                    availableFabrics.length === 0 ||
                     !chosenFab ||
                     chosenFab.remaining_mtr <= 0 ||
                     reqMtr > chosenFab.remaining_mtr;
 
                   return (
                     <div className="space-y-2.5">
-                      {fabrics.length === 0 ? (
+                      {availableFabrics.length === 0 ? (
                         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-2 text-xs text-rose-700">
                           <span className="font-bold">Lack of Fabric: No fabric in stock to cut!</span>
                           <button
@@ -6816,7 +6822,7 @@ export default function ProductionPage() {
                                 style={{ borderColor: '#cbd5e1' }}
                               >
                                 <option value="">-- Select Fabric Roll --</option>
-                                {fabrics.map((f) => (
+                                {availableFabrics.map((f) => (
                                   <option key={f.id} value={f.id}>
                                     {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} {f.unit || 'mtr'} · ₹{f.rate_per_mtr}/{f.unit || 'mtr'})
                                   </option>
@@ -6863,7 +6869,7 @@ export default function ProductionPage() {
                                     style={{ borderColor: '#cbd5e1' }}
                                   >
                                     <option value="">-- None (Only 1 Fabric) --</option>
-                                    {fabrics.map((f) => (
+                                    {availableFabrics.map((f) => (
                                       <option key={f.id} value={f.id}>
                                         {f.fabric_name} ({f.remaining_mtr.toLocaleString('en-IN')} {f.unit || 'mtr'} · ₹{f.rate_per_mtr}/{f.unit || 'mtr'})
                                       </option>
