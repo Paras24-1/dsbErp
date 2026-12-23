@@ -102,12 +102,40 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const isOwner = auth.session.role === 'owner';
-    if (body.action === 'add_contractor') {
+    if (body.action === 'add_contractor' || body.action === 'update_contractor') {
       if (!isOwner && !auth.session.canEdit) {
         return NextResponse.json({ success: false, error: 'Edit permission required.' }, { status: 403 });
       }
     } else if (!isOwner && !auth.session.canPay) {
       return NextResponse.json({ success: false, error: 'Payment permission required.' }, { status: 403 });
+    }
+
+    if (body.action === 'update_contractor') {
+      const workers = await readStore<any[]>(WORKERS_KEY, 'workers.json', []);
+      const idx = workers.findIndex((w: any) => w.id === body.id);
+      if (idx === -1) {
+        return NextResponse.json({ success: false, error: 'Contractor not found' }, { status: 404 });
+      }
+      const nextName = body.name !== undefined ? String(body.name).trim() : workers[idx].name;
+      const nextPhone = body.phone !== undefined ? String(body.phone).trim() : workers[idx].phone;
+      const nextRole = body.role !== undefined ? String(body.role).trim() : workers[idx].role;
+      const nextHindi = body.hindi_name !== undefined ? String(body.hindi_name).trim() : workers[idx].hindi_name;
+      workers[idx] = {
+        ...workers[idx],
+        name: nextName || workers[idx].name,
+        phone: nextPhone,
+        role: nextRole || workers[idx].role,
+        hindi_name: nextHindi,
+      };
+      await writeStore(WORKERS_KEY, 'workers.json', workers);
+      await logAudit(req, {
+        action: 'EDIT',
+        entity_type: 'contractor',
+        entity_id: workers[idx].id,
+        label: workers[idx].name,
+        details: `Updated contractor (phone: ${nextPhone || '—'})`,
+      });
+      return NextResponse.json({ success: true, contractor: workers[idx] });
     }
 
     if (body.action === 'add_contractor') {

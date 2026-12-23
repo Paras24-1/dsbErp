@@ -84,6 +84,10 @@ interface FabricBatch {
   consumed_mtr: number;
   remaining_mtr: number;
   rate_per_mtr: number;
+  subtotal_cost?: number;
+  bill_type?: 'gst' | 'kacha';
+  gst_percent?: number;
+  gst_amount?: number;
   gross_cost?: number;
   total_cost: number;
   paid_amount?: number;
@@ -659,6 +663,12 @@ export default function ProductionPage() {
   const [fabDate, setFabDate] = useState(new Date().toISOString().slice(0, 10));
   const [fabCreditDays, setFabCreditDays] = useState('30');
   const [fabNotes, setFabNotes] = useState('');
+  const [fabBillType, setFabBillType] = useState<'kacha' | 'gst'>('kacha');
+  const [fabGstPercent, setFabGstPercent] = useState('5');
+  const [fabInitPayType, setFabInitPayType] = useState<'none' | 'advance' | 'full'>('none');
+  const [fabInitPayAmount, setFabInitPayAmount] = useState('');
+  const [fabInitPayMode, setFabInitPayMode] = useState('Cash');
+  const [fabInitPayNotes, setFabInitPayNotes] = useState('');
   const [payFabricTarget, setPayFabricTarget] = useState<FabricBatch | null>(null);
   const [payFabricAmount, setPayFabricAmount] = useState('');
   const [payFabricMode, setPayFabricMode] = useState('Cash');
@@ -909,6 +919,13 @@ export default function ProductionPage() {
   const [newContractorLocation, setNewContractorLocation] = useState('');
   const [newContractorPhone, setNewContractorPhone] = useState('');
   const [isSavingContractor, setIsSavingContractor] = useState(false);
+  const [editContractorTarget, setEditContractorTarget] = useState<ContractorStat | null>(null);
+  const [editContractorName, setEditContractorName] = useState('');
+  const [editContractorPhone, setEditContractorPhone] = useState('');
+  const [editContractorRole, setEditContractorRole] = useState('Stitching');
+  const [editContractorHindi, setEditContractorHindi] = useState('');
+  const [isSavingEditContractor, setIsSavingEditContractor] = useState(false);
+  const [autoSendAssignWhatsApp, setAutoSendAssignWhatsApp] = useState(true);
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [isSavingFabric, setIsSavingFabric] = useState(false);
   const [isSavingUser, setIsSavingUser] = useState(false);
@@ -1449,6 +1466,19 @@ export default function ProductionPage() {
         }
       }
 
+      const subtotalBill = validItems.reduce(
+        (s, it) => s + (Number(it.purchased_mtr) || 0) * (Number(it.rate_per_mtr) || 0),
+        0
+      );
+      const gstPct = fabBillType === 'gst' ? Math.max(0, Number(fabGstPercent) || 0) : 0;
+      const grandBillTotal = subtotalBill + Math.round(subtotalBill * gstPct) / 100;
+      const initPayAmt =
+        fabInitPayType === 'full'
+          ? grandBillTotal
+          : fabInitPayType === 'advance'
+          ? Math.max(0, Number(fabInitPayAmount) || 0)
+          : 0;
+
       const res = await fetch('/api/production/fabric', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1463,6 +1493,11 @@ export default function ProductionPage() {
           date: fabDate,
           credit_days: Number(fabCreditDays) || 30,
           stock_status: fabStockStatus,
+          bill_type: fabBillType,
+          gst_percent: gstPct,
+          initial_payment_amount: initPayAmt,
+          initial_payment_mode: fabInitPayMode,
+          initial_payment_notes: fabInitPayNotes.trim(),
           notes: fabNotes,
         }),
       });
@@ -1481,11 +1516,18 @@ export default function ProductionPage() {
         setFabBillItems([{ fabric_name: '', unit: 'mtr', purchased_mtr: '', rate_per_mtr: '' }]);
         setFabCreditDays('30');
         setFabStockStatus('received');
+        setFabBillType('kacha');
+        setFabGstPercent('5');
+        setFabInitPayType('none');
+        setFabInitPayAmount('');
+        setFabInitPayMode('Cash');
+        setFabInitPayNotes('');
         setFabNotes('');
+        const payMsg = initPayAmt > 0 ? ` · Paid ₹${initPayAmt.toLocaleString('en-IN')}` : '';
         showToast(
           fabStockStatus === 'in_transit'
-            ? `Saved ${validItems.length} item(s) as Upcoming!`
-            : `Added ${validItems.length} item(s) to Fabric Stock!`
+            ? `Saved ${validItems.length} item(s) as Upcoming!${payMsg}`
+            : `Added ${validItems.length} item(s) to Fabric Stock!${payMsg}`
         );
         await fetchData();
       } else {
@@ -2142,8 +2184,30 @@ export default function ProductionPage() {
       });
       const json = await res.json();
       if (json.success) {
+        const assignedLot = assignModalLot;
+        const assignedRate = Number(assignRate) || assignedLot.stitching_rate || 0;
+        const assignedDate = assignDate || assignedLot.date;
         setAssignModalLot(null);
-        showToast(`Lot #${assignModalLot.lot_no} assigned to ${contractor.name}!`);
+        showToast(`Lot #${assignedLot.lot_no} assigned to ${contractor.name}!`);
+        if (autoSendAssignWhatsApp) {
+          const rawPhone = (contractor.phone || '').replace(/\D/g, '');
+          const waPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+          const msg = [
+            `*LOT ISSUE SLIP — #${assignedLot.lot_no}*`,
+            `Date: ${assignedDate}`,
+            `Contractor: ${contractor.name}`,
+            `Design: ${assignedLot.code} (${assignedLot.size || 'Std'})`,
+            `Given Pcs: ${getGiven(assignedLot)} pcs`,
+            `Rate: ₹${assignedRate}/pc`,
+            assignedLot.fabric_name ? `Fabric: ${assignedLot.fabric_name}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n');
+          window.open(
+            waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+            '_blank'
+          );
+        }
         await fetchData();
       } else {
         showToast(json.error || 'Failed to assign job-worker');
@@ -3843,6 +3907,11 @@ export default function ProductionPage() {
                               </span>
                             )}
                           </div>
+                          {c.phone && (
+                            <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                              📞 {c.phone}
+                            </div>
+                          )}
                         </div>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: c.total_pending_pcs > 0 ? '#fffbeb' : '#f0fdf4', color: c.total_pending_pcs > 0 ? '#d97706' : '#16a34a' }}>
                           {c.total_pending_pcs > 0 ? `${c.total_pending_pcs} pcs pending` : 'All Received'}
@@ -3909,6 +3978,22 @@ export default function ProductionPage() {
                             style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                           >
                             <CreditCard className="w-3 h-3 inline mr-1" />Pay
+                          </button>
+                        )}
+                        {canEdit && !isContractor && (
+                          <button
+                            onClick={() => {
+                              setEditContractorTarget(c);
+                              setEditContractorName(c.name || '');
+                              setEditContractorPhone(c.phone || '');
+                              setEditContractorRole(c.role || 'Stitching');
+                              setEditContractorHindi(c.hindi_name || '');
+                            }}
+                            title="Edit Contractor / Phone"
+                            className="px-2.5 py-1.5 rounded-xl border text-slate-600 hover:bg-slate-50"
+                            style={{ borderColor: '#e5e7eb' }}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
                           </button>
                         )}
                         {canDelete && (
@@ -7951,12 +8036,87 @@ export default function ProductionPage() {
                       </div>
                     );
                   })}
-                  <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
-                    <span className="font-bold text-emerald-900">Grand Bill Total ({fabBillItems.filter((i) => i.fabric_name.trim() && Number(i.purchased_mtr) > 0).length} valid items)</span>
-                    <span className="font-black text-emerald-700 text-sm">
-                      ₹{fabBillItems.reduce((s, r) => s + (Number(r.purchased_mtr) || 0) * (Number(r.rate_per_mtr) || 0), 0).toLocaleString('en-IN')}
-                    </span>
-                  </div>
+                  {(() => {
+                    const validCount = fabBillItems.filter((i) => i.fabric_name.trim() && Number(i.purchased_mtr) > 0).length;
+                    const subtotal = fabBillItems.reduce((s, r) => s + (Number(r.purchased_mtr) || 0) * (Number(r.rate_per_mtr) || 0), 0);
+                    const gstPct = fabBillType === 'gst' ? Math.max(0, Number(fabGstPercent) || 0) : 0;
+                    const gstAmt = Math.round(subtotal * gstPct) / 100;
+                    const grandTotal = subtotal + gstAmt;
+                    return (
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5 text-xs">
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setFabBillType('kacha')}
+                            className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-bold transition ${
+                              fabBillType === 'kacha'
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            Kacha Bill (No GST)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFabBillType('gst')}
+                            className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-bold transition ${
+                              fabBillType === 'gst'
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                            }`}
+                          >
+                            GST Bill (+ Tax)
+                          </button>
+                        </div>
+                        {fabBillType === 'gst' && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-slate-700 mr-1">GST %:</span>
+                            {['5', '12', '18'].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() => setFabGstPercent(pct)}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition ${
+                                  fabGstPercent === pct
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                }`}
+                              >
+                                {pct}%
+                              </button>
+                            ))}
+                            <input
+                              type="number"
+                              step="any"
+                              min={0}
+                              max={28}
+                              value={fabGstPercent}
+                              onChange={(e) => setFabGstPercent(e.target.value)}
+                              className="w-16 px-2 py-1 text-[11px] font-bold rounded-lg border bg-white text-center"
+                              style={{ borderColor: '#cbd5e1' }}
+                              placeholder="%"
+                            />
+                          </div>
+                        )}
+                        <div className="space-y-1 pt-1 border-t border-emerald-200/70">
+                          <div className="flex items-center justify-between text-[11px] text-emerald-900">
+                            <span>Subtotal ({validCount} valid items)</span>
+                            <span className="font-bold">₹{subtotal.toLocaleString('en-IN')}</span>
+                          </div>
+                          {fabBillType === 'gst' && (
+                            <div className="flex items-center justify-between text-[11px] text-indigo-700">
+                              <span>GST ({gstPct}%)</span>
+                              <span className="font-bold">+ ₹{gstAmt.toLocaleString('en-IN')}</span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between pt-0.5">
+                            <span className="font-bold text-emerald-950">Grand Bill Total</span>
+                            <span className="font-black text-emerald-700 text-sm">₹{grandTotal.toLocaleString('en-IN')}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
@@ -8015,13 +8175,13 @@ export default function ProductionPage() {
                   )}
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Purchase Date</label>
-                    <input type="date" value={fabDate} onChange={(e) => setFabDate(e.target.value)} className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                    <input type="date" value={fabDate} onChange={(e) => setFabDate(e.target.value)} className="w-full min-w-0 px-2.5 py-2 text-xs rounded-xl border bg-white" style={{ borderColor: '#e5e7eb' }} />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="text-xs font-semibold text-slate-700 mb-1 block">Credit Period (Days)</label>
-                    <input type="number" min={0} value={fabCreditDays} onChange={(e) => setFabCreditDays(e.target.value)} placeholder="30" className="w-full px-3 py-2 text-xs font-bold rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
+                    <input type="number" min={0} value={fabCreditDays} onChange={(e) => setFabCreditDays(e.target.value)} placeholder="30" className="w-full min-w-0 px-2.5 py-2 text-xs font-bold rounded-xl border bg-white" style={{ borderColor: '#e5e7eb' }} />
                   </div>
                 </div>
                 <div>
@@ -8053,6 +8213,89 @@ export default function ProductionPage() {
                     </button>
                   </div>
                 </div>
+
+                {/* Optional Immediate / Advance Payment (works for both Received & Upcoming) */}
+                {canPay && (() => {
+                  const subtotal = fabBillItems.reduce((s, r) => s + (Number(r.purchased_mtr) || 0) * (Number(r.rate_per_mtr) || 0), 0);
+                  const gstPct = fabBillType === 'gst' ? Math.max(0, Number(fabGstPercent) || 0) : 0;
+                  const grandTotal = subtotal + Math.round(subtotal * gstPct) / 100;
+                  const paidNow = fabInitPayType === 'full' ? grandTotal : fabInitPayType === 'advance' ? Math.max(0, Number(fabInitPayAmount) || 0) : 0;
+                  const balanceLeft = Math.max(0, grandTotal - paidNow);
+                  return (
+                    <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5 text-xs">
+                      <label className="text-xs font-bold text-amber-950 block">Payment Status (Optional)</label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {([
+                          { id: 'none', label: 'Due (No Pay)' },
+                          { id: 'advance', label: 'Advance / Part' },
+                          { id: 'full', label: 'Full Paid' },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setFabInitPayType(opt.id);
+                              if (opt.id === 'full') setFabInitPayAmount(String(grandTotal));
+                              if (opt.id === 'none') setFabInitPayAmount('');
+                            }}
+                            className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold transition ${
+                              fabInitPayType === opt.id
+                                ? 'bg-amber-600 text-white border-amber-600'
+                                : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      {fabInitPayType !== 'none' && (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="min-w-0">
+                              <label className="text-[10px] font-semibold text-amber-900 mb-0.5 block">Amount Paid (₹)</label>
+                              <input
+                                type="number"
+                                step="any"
+                                min={0}
+                                value={fabInitPayType === 'full' ? grandTotal : fabInitPayAmount}
+                                disabled={fabInitPayType === 'full'}
+                                onChange={(e) => setFabInitPayAmount(e.target.value)}
+                                placeholder="e.g. 10000"
+                                className="w-full min-w-0 px-2.5 py-1.5 text-xs font-black rounded-lg border bg-white disabled:bg-amber-100/60"
+                                style={{ borderColor: '#fcd34d' }}
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <label className="text-[10px] font-semibold text-amber-900 mb-0.5 block">Payment Mode</label>
+                              <select
+                                value={fabInitPayMode}
+                                onChange={(e) => setFabInitPayMode(e.target.value)}
+                                className="w-full min-w-0 px-2 py-1.5 text-xs font-bold rounded-lg border bg-white"
+                                style={{ borderColor: '#fcd34d' }}
+                              >
+                                <option value="Cash">Cash</option>
+                                <option value="UPI">UPI / GPay</option>
+                                <option value="Bank Transfer">Bank / NEFT</option>
+                                <option value="Cheque">Cheque</option>
+                              </select>
+                            </div>
+                          </div>
+                          <input
+                            value={fabInitPayNotes}
+                            onChange={(e) => setFabInitPayNotes(e.target.value)}
+                            placeholder="Payment note (optional, e.g. Advance before dispatch)"
+                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border bg-white"
+                            style={{ borderColor: '#fcd34d' }}
+                          />
+                          <div className="flex items-center justify-between text-[11px] font-bold pt-0.5">
+                            <span className="text-emerald-700">Paid Now: ₹{paidNow.toLocaleString('en-IN')}</span>
+                            <span className="text-rose-700">Balance Due: ₹{balanceLeft.toLocaleString('en-IN')}</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
                   <input value={fabNotes} onChange={(e) => setFabNotes(e.target.value)} placeholder="Bill #, roll count, etc." className="w-full px-3 py-2 text-xs rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
@@ -8144,6 +8387,109 @@ export default function ProductionPage() {
             </div>
           </div>
         )}
+        {/* Edit Contractor Modal (Phone / Name / Role) */}
+        {editContractorTarget && (
+          <div className="fixed inset-0 z-[230] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
+            <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white shadow-2xl" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+                <div>
+                  <div className="text-sm font-bold text-white">Edit Contractor</div>
+                  <div className="text-[11px] text-indigo-300">Update phone number &amp; details for WhatsApp slips</div>
+                </div>
+                <button onClick={() => setEditContractorTarget(null)}><X className="w-4 h-4 text-slate-400 hover:text-white" /></button>
+              </div>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!editContractorName.trim()) {
+                    showToast('Contractor name is required');
+                    return;
+                  }
+                  setIsSavingEditContractor(true);
+                  try {
+                    const res = await fetch('/api/production/workers', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        action: 'update_contractor',
+                        id: editContractorTarget.id,
+                        name: editContractorName.trim(),
+                        phone: editContractorPhone.trim(),
+                        role: editContractorRole,
+                        hindi_name: editContractorHindi.trim(),
+                      }),
+                    });
+                    const json = await res.json();
+                    if (json.success) {
+                      setEditContractorTarget(null);
+                      showToast(`Updated ${editContractorName.trim()}!`);
+                      await fetchData();
+                    } else {
+                      showToast(json.error || 'Could not update contractor');
+                    }
+                  } finally {
+                    setIsSavingEditContractor(false);
+                  }
+                }}
+                className="p-5 space-y-3 text-xs"
+              >
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Contractor Name</label>
+                  <input
+                    required
+                    value={editContractorName}
+                    onChange={(e) => setEditContractorName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border font-semibold"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 mb-1 block">Phone Number (WhatsApp)</label>
+                  <input
+                    type="tel"
+                    value={editContractorPhone}
+                    onChange={(e) => setEditContractorPhone(e.target.value)}
+                    placeholder="e.g. 9876543210"
+                    className="w-full px-3 py-2 rounded-xl border font-mono font-bold"
+                    style={{ borderColor: '#e5e7eb' }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Department / Role</label>
+                    <select
+                      value={editContractorRole}
+                      onChange={(e) => setEditContractorRole(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border font-semibold bg-white"
+                      style={{ borderColor: '#e5e7eb' }}
+                    >
+                      {['Cutting Master', 'Stitching', 'Printer', 'Embroidery', 'Smocking', 'Button', 'Washing', 'Press'].map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-semibold text-slate-700 mb-1 block">Note / Location</label>
+                    <input
+                      value={editContractorHindi}
+                      onChange={(e) => setEditContractorHindi(e.target.value)}
+                      placeholder="e.g. 10 Tailors · Ludhiana"
+                      className="w-full px-2.5 py-2 rounded-xl border"
+                      style={{ borderColor: '#e5e7eb' }}
+                    />
+                  </div>
+                </div>
+                <div className="flex gap-3 pt-1">
+                  <button type="button" onClick={() => setEditContractorTarget(null)} className="flex-1 py-2.5 rounded-xl border font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>Cancel</button>
+                  <button type="submit" disabled={isSavingEditContractor} className="flex-1 py-2.5 rounded-xl text-white font-bold disabled:opacity-60" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                    {isSavingEditContractor ? 'Saving…' : 'Save Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
         {/* Assign Job-Worker to Cut-Only Lot Modal */}
         {assignModalLot && (
           <div className="fixed inset-0 z-[220] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(4px)' }}>
@@ -8189,6 +8535,15 @@ export default function ProductionPage() {
                     <input type="number" step="0.5" value={assignRate} onChange={(e) => setAssignRate(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
                   </div>
                 </div>
+                <label className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+                  <span className="font-semibold text-emerald-900">Send Lot Issue Slip on WhatsApp</span>
+                  <input
+                    type="checkbox"
+                    checked={autoSendAssignWhatsApp}
+                    onChange={(e) => setAutoSendAssignWhatsApp(e.target.checked)}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                </label>
                 <div className="flex gap-3 pt-1">
                   <button type="button" onClick={() => setAssignModalLot(null)} className="flex-1 py-2.5 rounded-xl border border-slate-200 font-semibold text-slate-600">Cancel</button>
                   <button type="submit" disabled={isSavingAssign || contractors.length === 0} className="flex-1 py-2.5 rounded-xl text-white font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-60">

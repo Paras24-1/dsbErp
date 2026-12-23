@@ -249,6 +249,15 @@ export async function POST(req: Request) {
     }
 
     const stockStatus = body.stock_status === 'in_transit' ? 'in_transit' : 'received';
+    const billType: 'gst' | 'kacha' = body.bill_type === 'gst' ? 'gst' : 'kacha';
+    const gstPercent = billType === 'gst' ? Math.max(0, Number(body.gst_percent) || 0) : 0;
+    const initPayAmount = Math.max(0, Number(body.initial_payment_amount) || 0);
+    const initPayMode = String(body.initial_payment_mode || 'Cash').trim();
+    const initPayNotes = String(body.initial_payment_notes || '').trim();
+
+    if (initPayAmount > 0 && !isOwner && !auth.session.canPay) {
+      return NextResponse.json({ success: false, error: 'Payment permission required to record advance/payment.' }, { status: 403 });
+    }
 
     // Multi-item / Set-wise bill support
     if (Array.isArray(body.items) && body.items.length > 0) {
@@ -259,6 +268,8 @@ export async function POST(req: Request) {
         const r = Number(it.rate_per_mtr) || 0;
         const u = ['mtr', 'kg', 'yards'].includes(it.unit) ? it.unit : 'mtr';
         if (!String(it.fabric_name || '').trim() || p <= 0) return;
+        const subtotal = p * r;
+        const gstAmt = billType === 'gst' ? Math.round(subtotal * gstPercent) / 100 : 0;
         const item = {
           id: `FAB-${baseTs}-${idx + 1}`,
           date: purchaseDate,
@@ -272,7 +283,11 @@ export async function POST(req: Request) {
           unit: u,
           purchased_mtr: p,
           rate_per_mtr: r,
-          total_cost: p * r,
+          subtotal_cost: subtotal,
+          bill_type: billType,
+          gst_percent: gstPercent,
+          gst_amount: gstAmt,
+          total_cost: subtotal + gstAmt,
           notes: (it.notes || body.notes || '').trim(),
         };
         created.push(item);
@@ -282,19 +297,63 @@ export async function POST(req: Request) {
       }
       fabrics.unshift(...created.reverse());
       await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
+
+      // Record optional immediate/advance payment distributed across created items
+      const recordedPayments: any[] = [];
+      if (initPayAmount > 0) {
+        const fabricPayments = await readStore<any[]>(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, []);
+        let nextSerial = fabricPayments.reduce((max, p) => Math.max(max, Number(p.serial_no) || 0), 0) + 1;
+        let remainingToAllocate = initPayAmount;
+        // Allocate in original item order
+        const orderedCreated = [...created].reverse();
+        for (let i = 0; i < orderedCreated.length && remainingToAllocate > 0; i++) {
+          const item = orderedCreated[i];
+          const isLast = i === orderedCreated.length - 1;
+          const alloc = isLast
+            ? Math.round(remainingToAllocate * 100) / 100
+            : Math.min(remainingToAllocate, Number(item.total_cost) || remainingToAllocate);
+          if (alloc <= 0) continue;
+          const newPay = {
+            id: `FPAY-${String(nextSerial).padStart(3, '0')}`,
+            serial_no: nextSerial,
+            date: purchaseDate,
+            fabric_id: item.id,
+            fabric_name: item.fabric_name,
+            supplier: item.supplier || 'Supplier',
+            amount: alloc,
+            mode: initPayMode,
+            notes: initPayNotes || (stockStatus === 'in_transit' ? 'Advance on Upcoming fabric' : 'Payment at fabric purchase'),
+          };
+          fabricPayments.unshift(newPay);
+          recordedPayments.push(newPay);
+          nextSerial += 1;
+          remainingToAllocate -= alloc;
+        }
+        await writeStore(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, fabricPayments);
+        await logAudit(req, {
+          action: 'PAYMENT',
+          entity_type: 'fabric_payment',
+          entity_id: recordedPayments[0]?.id || created[0].id,
+          label: `Fabric Purchase Payment → ${body.supplier || 'Vendor'}`,
+          details: `₹${initPayAmount} (${initPayMode}) on ${billType === 'gst' ? `GST ${gstPercent}%` : 'Kacha'} bill`,
+        });
+      }
+
       await logAudit(req, {
         action: 'CREATE',
         entity_type: 'fabric',
         entity_id: created[0].id,
         label: `${created.length} Fabric Item(s) · ${body.supplier || 'Vendor'}`,
-        details: created.map((c) => `${c.fabric_name} (${c.purchased_mtr} ${c.unit} @ ₹${c.rate_per_mtr})`).join(', '),
+        details: `${billType === 'gst' ? `GST ${gstPercent}%` : 'Kacha'} · ` + created.map((c) => `${c.fabric_name} (${c.purchased_mtr} ${c.unit} @ ₹${c.rate_per_mtr})`).join(', '),
       });
-      return NextResponse.json({ success: true, fabrics: created, count: created.length });
+      return NextResponse.json({ success: true, fabrics: created, count: created.length, payments: recordedPayments });
     }
 
     const purchased = Number(body.purchased_mtr) || 0;
     const rate = Number(body.rate_per_mtr) || 0;
     const unit = ['mtr', 'kg', 'yards'].includes(body.unit) ? body.unit : 'mtr';
+    const singleSubtotal = purchased * rate;
+    const singleGstAmt = billType === 'gst' ? Math.round(singleSubtotal * gstPercent) / 100 : 0;
     const newFabric = {
       id: `FAB-${Date.now().toString().slice(-5)}`,
       date: purchaseDate,
@@ -308,18 +367,38 @@ export async function POST(req: Request) {
       unit,
       purchased_mtr: purchased,
       rate_per_mtr: rate,
-      total_cost: purchased * rate,
+      subtotal_cost: singleSubtotal,
+      bill_type: billType,
+      gst_percent: gstPercent,
+      gst_amount: singleGstAmt,
+      total_cost: singleSubtotal + singleGstAmt,
       notes: (body.notes || '').trim(),
     };
 
     fabrics.unshift(newFabric);
     await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
+    if (initPayAmount > 0) {
+      const fabricPayments = await readStore<any[]>(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, []);
+      const nextSerial = fabricPayments.reduce((max, p) => Math.max(max, Number(p.serial_no) || 0), 0) + 1;
+      fabricPayments.unshift({
+        id: `FPAY-${String(nextSerial).padStart(3, '0')}`,
+        serial_no: nextSerial,
+        date: purchaseDate,
+        fabric_id: newFabric.id,
+        fabric_name: newFabric.fabric_name,
+        supplier: newFabric.supplier || 'Supplier',
+        amount: initPayAmount,
+        mode: initPayMode,
+        notes: initPayNotes || (stockStatus === 'in_transit' ? 'Advance on Upcoming fabric' : 'Payment at fabric purchase'),
+      });
+      await writeStore(FABRIC_PAYMENTS_KEY, FABRIC_PAYMENTS_FILE, fabricPayments);
+    }
     await logAudit(req, {
       action: 'CREATE',
       entity_type: 'fabric',
       entity_id: newFabric.id,
       label: `${newFabric.fabric_name} (${newFabric.supplier || 'Vendor'})`,
-      details: `${newFabric.purchased_mtr} ${newFabric.unit} @ ₹${newFabric.rate_per_mtr} (${newFabric.stock_status})`,
+      details: `${newFabric.purchased_mtr} ${newFabric.unit} @ ₹${newFabric.rate_per_mtr} (${billType === 'gst' ? `GST ${gstPercent}%` : 'Kacha'}, ${newFabric.stock_status})`,
     });
     return NextResponse.json({ success: true, fabric: newFabric });
   } catch (error: any) {
@@ -339,12 +418,20 @@ export async function PATCH(req: Request) {
     }
     const purchased = body.purchased_mtr !== undefined ? Number(body.purchased_mtr) : fabrics[idx].purchased_mtr;
     const rate = body.rate_per_mtr !== undefined ? Number(body.rate_per_mtr) : fabrics[idx].rate_per_mtr;
+    const billType: 'gst' | 'kacha' = (body.bill_type ?? fabrics[idx].bill_type) === 'gst' ? 'gst' : 'kacha';
+    const gstPercent = billType === 'gst' ? Math.max(0, Number(body.gst_percent ?? fabrics[idx].gst_percent) || 0) : 0;
+    const subtotalCost = purchased * rate;
+    const gstAmount = billType === 'gst' ? Math.round(subtotalCost * gstPercent) / 100 : 0;
     fabrics[idx] = {
       ...fabrics[idx],
       ...body,
       purchased_mtr: purchased,
       rate_per_mtr: rate,
-      total_cost: purchased * rate,
+      subtotal_cost: subtotalCost,
+      bill_type: billType,
+      gst_percent: gstPercent,
+      gst_amount: gstAmount,
+      total_cost: subtotalCost + gstAmount,
     };
     await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
     return NextResponse.json({ success: true, fabric: fabrics[idx] });
