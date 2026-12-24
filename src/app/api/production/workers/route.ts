@@ -72,7 +72,14 @@ export async function GET(req: Request) {
       const workerPayments = payments.filter(
         (p: any) => p.worker_id === w.id || p.worker_name === w.name
       );
-      const totalPaid = workerPayments.reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
+      const isDeduction = (p: any) => p.entry_type === 'deduction' || String(p.mode || '').toLowerCase() === 'deduction';
+      const totalDeductions = workerPayments
+        .filter(isDeduction)
+        .reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
+      const totalCashBankPaid = workerPayments
+        .filter((p: any) => !isDeduction(p))
+        .reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
+      const totalPaid = totalCashBankPaid + totalDeductions;
       const pendingBalance = grossEarned - totalPaid;
 
       const { pin, ...safeWorker } = w;
@@ -85,6 +92,8 @@ export async function GET(req: Request) {
         total_pending_pcs: totalPendingPcs,
         gross_earned: grossEarned,
         total_paid: totalPaid,
+        total_cash_bank_paid: totalCashBankPaid,
+        total_deductions: totalDeductions,
         pending_balance: pendingBalance,
         lots_count: workerLots.length,
       };
@@ -172,16 +181,51 @@ export async function POST(req: Request) {
     }
 
     const payments = await readStore<any[]>(PAYMENTS_KEY, 'payments.json', []);
+    const isDeductionEntry = body.entry_type === 'deduction' || String(body.mode || '').toLowerCase() === 'deduction';
     const nextSerial = payments.reduce((max, p) => Math.max(max, Number(p.serial_no) || 0), 0) + 1;
+
+    let deductionItems: { panni: number; tag: number; label: number; other: number } | undefined;
+    let computedAmount = Number(body.amount) || 0;
+    let finalNotes = String(body.notes || '').trim();
+
+    if (isDeductionEntry) {
+      const di = body.deduction_items || {};
+      const panni = Math.max(0, Number(di.panni) || 0);
+      const tag = Math.max(0, Number(di.tag) || 0);
+      const label = Math.max(0, Number(di.label) || 0);
+      const other = Math.max(0, Number(di.other) || 0);
+      const sumItems = panni + tag + label + other;
+      if (sumItems > 0) {
+        computedAmount = sumItems;
+        deductionItems = { panni, tag, label, other };
+        const parts: string[] = [];
+        if (panni > 0) parts.push(`Panni ₹${panni.toLocaleString('en-IN')}`);
+        if (tag > 0) parts.push(`Tag ₹${tag.toLocaleString('en-IN')}`);
+        if (label > 0) parts.push(`Label ₹${label.toLocaleString('en-IN')}`);
+        if (other > 0) parts.push(`Other ₹${other.toLocaleString('en-IN')}`);
+        finalNotes = finalNotes ? `Deduction: ${parts.join(', ')} · ${finalNotes}` : `Deduction: ${parts.join(', ')}`;
+      } else if (!finalNotes) {
+        finalNotes = 'Panni / Tag / Label Deduction';
+      }
+    } else if (!finalNotes) {
+      finalNotes = 'Contractor job-work payment';
+    }
+
+    if (computedAmount <= 0) {
+      return NextResponse.json({ success: false, error: 'Enter amount greater than 0' }, { status: 400 });
+    }
+
     const newPayment = {
-      id: `PAY-${String(nextSerial).padStart(3, '0')}`,
+      id: `${isDeductionEntry ? 'DED' : 'PAY'}-${String(nextSerial).padStart(3, '0')}`,
       serial_no: nextSerial,
+      entry_type: isDeductionEntry ? 'deduction' : 'payment',
       date: body.date || new Date().toISOString().slice(0, 10),
       worker_id: body.worker_id,
       worker_name: body.worker_name,
-      amount: Number(body.amount) || 0,
-      mode: body.mode || 'Cash',
-      notes: body.notes || 'Contractor job-work payment',
+      amount: computedAmount,
+      mode: isDeductionEntry ? 'Deduction' : (body.mode || 'Cash'),
+      ...(deductionItems ? { deduction_items: deductionItems } : {}),
+      notes: finalNotes,
     };
 
     payments.unshift(newPayment);
@@ -191,7 +235,7 @@ export async function POST(req: Request) {
       entity_type: 'payment',
       entity_id: newPayment.id,
       label: `${newPayment.id} → ${newPayment.worker_name}`,
-      details: `₹${newPayment.amount} (${newPayment.mode}) · ${newPayment.notes}`,
+      details: `${isDeductionEntry ? 'Deduction' : 'Paid'} ₹${newPayment.amount} (${newPayment.mode}) · ${newPayment.notes}`,
     });
 
     return NextResponse.json({ success: true, payment: newPayment });

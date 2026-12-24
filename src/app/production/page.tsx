@@ -146,17 +146,21 @@ interface ContractorStat {
   total_pending_pcs: number;
   gross_earned: number;
   total_paid: number;
+  total_cash_bank_paid?: number;
+  total_deductions?: number;
   pending_balance: number;
   lots_count: number;
 }
 
 interface PaymentItem {
   id: string;
+  entry_type?: 'payment' | 'deduction';
   date: string;
   worker_id: string;
   worker_name: string;
   amount: number;
   mode: string;
+  deduction_items?: { panni: number; tag: number; label: number; other: number };
   notes: string;
 }
 
@@ -904,6 +908,11 @@ export default function ProductionPage() {
   const [payMode, setPayMode] = useState('Cash');
   const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
   const [payNotes, setPayNotes] = useState('');
+  const [payEntryType, setPayEntryType] = useState<'payment' | 'deduction'>('payment');
+  const [dedPanni, setDedPanni] = useState('');
+  const [dedTag, setDedTag] = useState('');
+  const [dedLabel, setDedLabel] = useState('');
+  const [dedOther, setDedOther] = useState('');
   const [autoSendParchiWhatsApp, setAutoSendParchiWhatsApp] = useState(true);
 
   // Passbook Modal
@@ -954,15 +963,32 @@ export default function ProductionPage() {
     );
     const digits = (contractor?.phone || '').replace(/\D/g, '');
     const phoneParam = digits.length === 10 ? `91${digits}` : digits.length > 10 ? digits : '';
-    const msg = [
-      `*JOB-WORK PAYMENT PARCHI*`,
-      `Parchi No: ${parchi.id}`,
-      `Date: ${parchi.date}`,
-      `Contractor: ${parchi.worker_name}`,
-      `Payment Mode: ${parchi.mode}`,
-      `Amount Paid: ₹${Number(parchi.amount).toLocaleString('en-IN')}`,
-      `Notes: ${parchi.notes || 'Contractor job-work payment'}`,
-    ].join('\n');
+    const isDed = parchi.entry_type === 'deduction' || String(parchi.mode || '').toLowerCase() === 'deduction';
+    const di = parchi.deduction_items;
+    const msg = isDed
+      ? [
+          `*DEDUCTION / KATAUTI SLIP*`,
+          `Slip No: ${parchi.id}`,
+          `Date: ${parchi.date}`,
+          `Contractor: ${parchi.worker_name}`,
+          di?.panni ? `Panni: ₹${Number(di.panni).toLocaleString('en-IN')}` : '',
+          di?.tag ? `Tag: ₹${Number(di.tag).toLocaleString('en-IN')}` : '',
+          di?.label ? `Label: ₹${Number(di.label).toLocaleString('en-IN')}` : '',
+          di?.other ? `Other: ₹${Number(di.other).toLocaleString('en-IN')}` : '',
+          `Total Deduction: ₹${Number(parchi.amount).toLocaleString('en-IN')}`,
+          `Notes: ${parchi.notes || 'Panni / Tag / Label Deduction'}`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `*JOB-WORK PAYMENT PARCHI*`,
+          `Parchi No: ${parchi.id}`,
+          `Date: ${parchi.date}`,
+          `Contractor: ${parchi.worker_name}`,
+          `Payment Mode: ${parchi.mode}`,
+          `Amount Paid: ₹${Number(parchi.amount).toLocaleString('en-IN')}`,
+          `Notes: ${parchi.notes || 'Contractor job-work payment'}`,
+        ].join('\n');
     const url = phoneParam
       ? `https://wa.me/${phoneParam}?text=${encodeURIComponent(msg)}`
       : `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -973,14 +999,15 @@ export default function ProductionPage() {
     const { jsPDF } = await import('jspdf');
     const doc = new jsPDF({ unit: 'pt', format: 'a5' });
     const w = doc.internal.pageSize.getWidth();
-    doc.setFillColor(10, 14, 26);
+    const isDedPdf = parchi.entry_type === 'deduction' || String(parchi.mode || '').toLowerCase() === 'deduction';
+    doc.setFillColor(isDedPdf ? 127 : 10, isDedPdf ? 29 : 14, isDedPdf ? 29 : 26);
     doc.rect(0, 0, w, 64, 'F');
-    doc.setTextColor(165, 180, 252);
+    doc.setTextColor(isDedPdf ? 254 : 165, isDedPdf ? 202 : 180, isDedPdf ? 202 : 252);
     doc.setFontSize(9);
-    doc.text('JOB-WORK PAYMENT VOUCHER', w / 2, 24, { align: 'center' });
+    doc.text(isDedPdf ? 'JOB-WORK DEDUCTION VOUCHER' : 'JOB-WORK PAYMENT VOUCHER', w / 2, 24, { align: 'center' });
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(16);
-    doc.text('PAYMENT PARCHI', w / 2, 46, { align: 'center' });
+    doc.text(isDedPdf ? 'DEDUCTION / KATAUTI SLIP' : 'PAYMENT PARCHI', w / 2, 46, { align: 'center' });
 
     doc.setTextColor(71, 85, 105);
     doc.setFontSize(10);
@@ -3935,8 +3962,13 @@ export default function ProductionPage() {
                           <div className="text-[10px] text-slate-400">Earned</div>
                         </div>
                         <div className="rounded-xl py-2 bg-slate-50">
-                          <div className="text-xs font-black text-emerald-600">₹{c.total_paid.toLocaleString('en-IN')}</div>
+                          <div className="text-xs font-black text-emerald-600">₹{(c.total_cash_bank_paid ?? c.total_paid).toLocaleString('en-IN')}</div>
                           <div className="text-[10px] text-slate-400">Paid</div>
+                          {(c.total_deductions ?? 0) > 0 && (
+                            <div className="text-[9px] font-bold text-rose-600 mt-0.5">
+                              -₹{(c.total_deductions ?? 0).toLocaleString('en-IN')} Ded.
+                            </div>
+                          )}
                         </div>
                         <div className="rounded-xl py-2 bg-slate-50">
                           <div className="text-xs font-black" style={{ color: c.pending_balance > 0 ? '#f59e0b' : c.pending_balance < 0 ? '#0284c7' : '#10b981' }}>
@@ -6513,12 +6545,40 @@ export default function ProductionPage() {
         {showPayModal && selectedContractorForPay && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
             <div className="w-full max-w-sm rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
-              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
-                <div className="text-sm font-bold text-white">Pay Contractor</div>
+              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: payEntryType === 'deduction' ? '#7f1d1d' : '#0a0e1a' }}>
+                <div className="text-sm font-bold text-white">
+                  {payEntryType === 'deduction' ? 'Add Deduction (Panni / Tag / Label)' : 'Pay Contractor'}
+                </div>
                 <button onClick={() => setShowPayModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
               <div className="p-5 space-y-4">
-                {(() => {
+                {/* Payment vs Deduction Tab Switcher */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setPayEntryType('payment')}
+                    className={`py-2 px-2 rounded-lg text-[11px] font-bold transition ${
+                      payEntryType === 'payment'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Payment (Cash/Bank)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPayEntryType('deduction')}
+                    className={`py-2 px-2 rounded-lg text-[11px] font-bold transition ${
+                      payEntryType === 'deduction'
+                        ? 'bg-rose-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Deduction (Panni/Tag)
+                  </button>
+                </div>
+
+                {payEntryType === 'payment' && (() => {
                   const contractorCashPaid = payments
                     .filter((p) => (p.mode || 'Cash') === 'Cash')
                     .reduce((s, p) => s + (Number(p.amount) || 0), 0);
@@ -6573,39 +6633,115 @@ export default function ProductionPage() {
                         : 'Current Balance: ₹0 (On-Account / Advance)'}
                   </div>
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 mb-1 block">Amount (₹)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    placeholder="Enter any amount (e.g. 5000)"
-                    className="w-full px-3 py-2.5 text-sm rounded-xl border"
-                    style={{ borderColor: '#e5e7eb' }}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Date</label>
-                    <input
-                      type="date"
-                      value={payDate}
-                      onChange={(e) => setPayDate(e.target.value)}
-                      className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border"
-                      style={{ borderColor: '#e5e7eb' }}
-                    />
+                {payEntryType === 'payment' ? (
+                  <>
+                    <div>
+                      <label className="text-xs font-semibold text-slate-700 mb-1 block">Amount (₹)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={payAmount}
+                        onChange={(e) => setPayAmount(e.target.value)}
+                        placeholder="Enter any amount (e.g. 5000)"
+                        className="w-full px-3 py-2.5 text-sm rounded-xl border"
+                        style={{ borderColor: '#e5e7eb' }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Date</label>
+                        <input
+                          type="date"
+                          value={payDate}
+                          onChange={(e) => setPayDate(e.target.value)}
+                          className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border"
+                          style={{ borderColor: '#e5e7eb' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Mode</label>
+                        <select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
+                          <option value="Cash">Cash</option>
+                          <option value="Account">Account</option>
+                          <option value="Transfer">Transfer</option>
+                          <option value="Pakke Se (JGW)">Pakke Se (JGW)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-3 p-3 rounded-xl bg-rose-50/70 border border-rose-200">
+                    <div className="text-[11px] font-bold text-rose-900">
+                      Katauti / Deduction Breakdown (Does NOT affect Cash in Hand)
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5 text-xs">
+                      <div>
+                        <label className="text-[10px] font-semibold text-rose-800 mb-0.5 block">Panni (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={dedPanni}
+                          onChange={(e) => setDedPanni(e.target.value)}
+                          placeholder="0"
+                          className="w-full px-2.5 py-2 font-bold rounded-lg border bg-white"
+                          style={{ borderColor: '#fecdd3' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-semibold text-rose-800 mb-0.5 block">Tag (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={dedTag}
+                          onChange={(e) => setDedTag(e.target.value)}
+                          placeholder="0"
+                          className="w-full px-2.5 py-2 font-bold rounded-lg border bg-white"
+                          style={{ borderColor: '#fecdd3' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-semibold text-rose-800 mb-0.5 block">Label (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={dedLabel}
+                          onChange={(e) => setDedLabel(e.target.value)}
+                          placeholder="0"
+                          className="w-full px-2.5 py-2 font-bold rounded-lg border bg-white"
+                          style={{ borderColor: '#fecdd3' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-semibold text-rose-800 mb-0.5 block">Other (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={dedOther}
+                          onChange={(e) => setDedOther(e.target.value)}
+                          placeholder="0"
+                          className="w-full px-2.5 py-2 font-bold rounded-lg border bg-white"
+                          style={{ borderColor: '#fecdd3' }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-1 border-t border-rose-200 text-xs">
+                      <span className="font-bold text-rose-900">Total Deduction</span>
+                      <span className="font-black text-rose-700 text-sm">
+                        ₹{((Number(dedPanni) || 0) + (Number(dedTag) || 0) + (Number(dedLabel) || 0) + (Number(dedOther) || 0)).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold text-rose-800 mb-0.5 block">Date</label>
+                      <input
+                        type="date"
+                        value={payDate}
+                        onChange={(e) => setPayDate(e.target.value)}
+                        className="w-full px-2.5 py-2 text-xs font-semibold rounded-lg border bg-white"
+                        style={{ borderColor: '#fecdd3' }}
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="text-xs font-semibold text-slate-700 mb-1 block">Payment Mode</label>
-                    <select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="w-full px-3 py-2.5 text-xs font-semibold rounded-xl border" style={{ borderColor: '#e5e7eb' }}>
-                      <option value="Cash">Cash</option>
-                      <option value="Account">Account</option>
-                      <option value="Transfer">Transfer</option>
-                      <option value="Pakke Se (JGW)">Pakke Se (JGW)</option>
-                    </select>
-                  </div>
-                </div>
+                )}
                 <div>
                   <label className="text-xs font-semibold text-slate-700 mb-1 block">Notes</label>
                   <input value={payNotes} onChange={(e) => setPayNotes(e.target.value)} placeholder="Optional note…" className="w-full px-3 py-2.5 text-sm rounded-xl border" style={{ borderColor: '#e5e7eb' }} />
@@ -6625,8 +6761,15 @@ export default function ProductionPage() {
                     type="button"
                     disabled={isSavingPay}
                     onClick={async () => {
-                      if (!payAmount || Number(payAmount) <= 0) {
-                        showToast('Enter payment amount');
+                      const isDed = payEntryType === 'deduction';
+                      const dedTotal =
+                        (Number(dedPanni) || 0) +
+                        (Number(dedTag) || 0) +
+                        (Number(dedLabel) || 0) +
+                        (Number(dedOther) || 0);
+                      const finalAmt = isDed ? dedTotal : Number(payAmount);
+                      if (!finalAmt || finalAmt <= 0) {
+                        showToast(isDed ? 'Enter at least one deduction amount (Panni/Tag/Label/Other)' : 'Enter payment amount');
                         return;
                       }
                       setIsSavingPay(true);
@@ -6634,28 +6777,63 @@ export default function ProductionPage() {
                         const res = await fetch('/api/production/workers', {
                           method: 'POST',
                           headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ worker_id: selectedContractorForPay.id, worker_name: selectedContractorForPay.name, amount: Number(payAmount), mode: payMode, date: payDate, notes: payNotes }),
+                          body: JSON.stringify(
+                            isDed
+                              ? {
+                                  entry_type: 'deduction',
+                                  worker_id: selectedContractorForPay.id,
+                                  worker_name: selectedContractorForPay.name,
+                                  amount: finalAmt,
+                                  mode: 'Deduction',
+                                  deduction_items: {
+                                    panni: Number(dedPanni) || 0,
+                                    tag: Number(dedTag) || 0,
+                                    label: Number(dedLabel) || 0,
+                                    other: Number(dedOther) || 0,
+                                  },
+                                  date: payDate,
+                                  notes: payNotes,
+                                }
+                              : {
+                                  entry_type: 'payment',
+                                  worker_id: selectedContractorForPay.id,
+                                  worker_name: selectedContractorForPay.name,
+                                  amount: finalAmt,
+                                  mode: payMode,
+                                  date: payDate,
+                                  notes: payNotes,
+                                }
+                          ),
                         });
                         const json = await res.json();
                         if (json.success) {
                           setShowPayModal(false);
-                          showToast(`Paid ₹${Number(payAmount).toLocaleString('en-IN')} to ${selectedContractorForPay.name}`);
+                          setPayEntryType('payment');
+                          setDedPanni('');
+                          setDedTag('');
+                          setDedLabel('');
+                          setDedOther('');
+                          showToast(
+                            isDed
+                              ? `Deducted ₹${finalAmt.toLocaleString('en-IN')} from ${selectedContractorForPay.name}`
+                              : `Paid ₹${finalAmt.toLocaleString('en-IN')} to ${selectedContractorForPay.name}`
+                          );
                           if (json.payment) {
                             setPrintParchi(json.payment);
                             if (autoSendParchiWhatsApp) sendParchiWhatsApp(json.payment);
                           }
                           await fetchData();
                         } else {
-                          showToast(json.error || 'Payment failed');
+                          showToast(json.error || 'Could not save entry');
                         }
                       } finally {
                         setIsSavingPay(false);
                       }
                     }}
                     className="flex-1 py-2.5 rounded-xl text-white text-xs font-bold active:scale-95 transition disabled:opacity-60"
-                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    style={{ background: payEntryType === 'deduction' ? 'linear-gradient(135deg,#e11d48,#be123c)' : 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
-                    {isSavingPay ? 'Saving…' : 'Save & Print Parchi'}
+                    {isSavingPay ? 'Saving…' : payEntryType === 'deduction' ? 'Save Deduction & Slip' : 'Save & Print Parchi'}
                   </button>
                 </div>
               </div>
@@ -7564,29 +7742,47 @@ export default function ProductionPage() {
                 </div>
               </div>
               <div id="print-parchi-sheet" className="p-6 space-y-5 text-slate-900 bg-white">
-                <div className="text-center border-b pb-3" style={{ borderColor: '#e5e7eb' }}>
-                  <div className="text-xs font-bold uppercase tracking-widest text-indigo-600">Job-Work Payment Voucher</div>
-                  <div className="text-lg font-black mt-0.5">PAYMENT PARCHI</div>
-                  <div className="text-[11px] text-slate-500">Parchi No: <b className="font-mono">{printParchi.id}</b> · Date: <b>{printParchi.date}</b></div>
-                </div>
-                <div className="rounded-xl p-4 bg-slate-50 border space-y-2 text-xs" style={{ borderColor: '#e5e7eb' }}>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Paid To (Contractor):</span>
-                    <span className="font-black text-slate-900">{printParchi.worker_name}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Payment Mode:</span>
-                    <span className="font-bold text-indigo-600">{printParchi.mode}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Particulars / Notes:</span>
-                    <span className="font-semibold text-slate-700">{printParchi.notes || 'Job-Work Payment'}</span>
-                  </div>
-                  <div className="flex justify-between items-center pt-2 border-t" style={{ borderColor: '#e2e8f0' }}>
-                    <span className="font-bold text-slate-700">Amount Paid:</span>
-                    <span className="text-xl font-black text-emerald-600">₹{Number(printParchi.amount).toLocaleString('en-IN')}</span>
-                  </div>
-                </div>
+                {(() => {
+                  const isDed = printParchi.entry_type === 'deduction' || String(printParchi.mode || '').toLowerCase() === 'deduction';
+                  const di = printParchi.deduction_items;
+                  return (
+                    <>
+                      <div className="text-center border-b pb-3" style={{ borderColor: '#e5e7eb' }}>
+                        <div className={`text-xs font-bold uppercase tracking-widest ${isDed ? 'text-rose-600' : 'text-indigo-600'}`}>
+                          {isDed ? 'Job-Work Deduction Voucher' : 'Job-Work Payment Voucher'}
+                        </div>
+                        <div className="text-lg font-black mt-0.5">{isDed ? 'DEDUCTION / KATAUTI SLIP' : 'PAYMENT PARCHI'}</div>
+                        <div className="text-[11px] text-slate-500">Parchi No: <b className="font-mono">{printParchi.id}</b> · Date: <b>{printParchi.date}</b></div>
+                      </div>
+                      <div className="rounded-xl p-4 bg-slate-50 border space-y-2 text-xs" style={{ borderColor: '#e5e7eb' }}>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">{isDed ? 'Deducted From:' : 'Paid To (Contractor):'}</span>
+                          <span className="font-black text-slate-900">{printParchi.worker_name}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Type / Mode:</span>
+                          <span className={`font-bold ${isDed ? 'text-rose-600' : 'text-indigo-600'}`}>{printParchi.mode}</span>
+                        </div>
+                        {isDed && di && (
+                          <div className="pt-1.5 pb-1 border-y space-y-1 text-[11px]" style={{ borderColor: '#e2e8f0' }}>
+                            {di.panni > 0 && <div className="flex justify-between"><span className="text-slate-500">Panni:</span><span className="font-bold">₹{di.panni.toLocaleString('en-IN')}</span></div>}
+                            {di.tag > 0 && <div className="flex justify-between"><span className="text-slate-500">Tag:</span><span className="font-bold">₹{di.tag.toLocaleString('en-IN')}</span></div>}
+                            {di.label > 0 && <div className="flex justify-between"><span className="text-slate-500">Label:</span><span className="font-bold">₹{di.label.toLocaleString('en-IN')}</span></div>}
+                            {di.other > 0 && <div className="flex justify-between"><span className="text-slate-500">Other:</span><span className="font-bold">₹{di.other.toLocaleString('en-IN')}</span></div>}
+                          </div>
+                        )}
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Particulars / Notes:</span>
+                          <span className="font-semibold text-slate-700 text-right max-w-[60%]">{printParchi.notes || (isDed ? 'Panni / Tag / Label Deduction' : 'Job-Work Payment')}</span>
+                        </div>
+                        <div className="flex justify-between items-center pt-2 border-t" style={{ borderColor: '#e2e8f0' }}>
+                          <span className="font-bold text-slate-700">{isDed ? 'Total Deduction:' : 'Amount Paid:'}</span>
+                          <span className={`text-xl font-black ${isDed ? 'text-rose-600' : 'text-emerald-600'}`}>₹{Number(printParchi.amount).toLocaleString('en-IN')}</span>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
                 <div className="flex justify-between pt-8 text-[11px] text-slate-500">
                   <div className="border-t pt-1 px-4" style={{ borderColor: '#cbd5e1' }}>Contractor Signature</div>
                   <div className="border-t pt-1 px-4" style={{ borderColor: '#cbd5e1' }}>Authorized Signatory</div>
