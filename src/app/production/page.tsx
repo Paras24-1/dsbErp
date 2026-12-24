@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import ErpGate from '@/components/ErpGate';
+import ColorAvgCalculator from '@/components/ColorAvgCalculator';
 import { useAuth } from '@/context/AuthContext';
 import {
   Factory, Camera, Upload, CheckCircle2, Search, CreditCard, Send,
@@ -205,6 +206,7 @@ const ALL_SECTION_IDS = [
   'products',
   'scanner',
   'analytics',
+  'color_avg',
   'assistant',
 ];
 
@@ -220,6 +222,7 @@ const NAV_ITEMS = [
   { id: 'products', label: 'Product Master', icon: Shirt },
   { id: 'scanner', label: 'AI Scanner', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'color_avg', label: 'Color Avg', icon: Scale },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
   { id: 'users', label: 'Users & Access', icon: ShieldCheck, ownerOnly: true },
   { id: 'audit', label: 'Activity & Trash', icon: Clock, ownerOnly: true },
@@ -237,7 +240,7 @@ export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const isContractor = role === 'contractor';
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'assistant' | 'users' | 'audit'
+    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'color_avg' | 'assistant' | 'users' | 'audit'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -2517,6 +2520,7 @@ export default function ProductionPage() {
     warehouse: { title: 'Warehouse Ready Stock', subtitle: `${totalReceivedPcs.toLocaleString('en-IN')} ready pcs received from contractors` },
     products: { title: 'Product Master (Self-Service Catalog)', subtitle: `${customProducts.length} products · Manage rates, GSM, sizes & photos` },
     analytics: { title: 'Contractor Analytics', subtitle: 'Pending pieces & output breakdown across contractors' },
+    color_avg: { title: 'Color-Wise Average Calculator', subtitle: 'Compare yard/mtr/kg per piece across colors — find best & highest consumption' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
     users: { title: 'Users & Access Control (Owner Only)', subtitle: `${erpUsers.length} users · Manage PINs, roles, Edit & Delete permissions` },
     audit: { title: 'Activity Log & Trash (Owner Only)', subtitle: `${auditLogs.length} logged actions · ${trashItems.length} soft-deleted items recoverable` },
@@ -5505,6 +5509,10 @@ export default function ProductionPage() {
           {/* ══════════════════════════════════════════════════════════════════
               VIEW: ANALYTICS
           ══════════════════════════════════════════════════════════════════ */}
+          {!loading && activeView === 'color_avg' && (
+            <ColorAvgCalculator />
+          )}
+
           {!loading && activeView === 'analytics' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
               <div className="rounded-2xl border p-5 bg-white" style={{ borderColor: '#e5e7eb' }}>
