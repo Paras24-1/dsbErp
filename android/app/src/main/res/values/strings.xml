@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JOBWORK ERP</string>
+    <string name="title_activity_main">JOBWORK ERP</string>
+    <string name="package_name">com.jobwork.erp</string>
+    <string name="custom_url_scheme">com.jobwork.erp</string>
+</resources>
