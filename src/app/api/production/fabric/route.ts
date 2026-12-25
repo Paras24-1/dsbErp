@@ -422,6 +422,16 @@ export async function PATCH(req: Request) {
     const gstPercent = billType === 'gst' ? Math.max(0, Number(body.gst_percent ?? fabrics[idx].gst_percent) || 0) : 0;
     const subtotalCost = purchased * rate;
     const gstAmount = billType === 'gst' ? Math.round(subtotalCost * gstPercent) / 100 : 0;
+    const nextStockStatus = body.stock_status ?? fabrics[idx].stock_status;
+    let nextDueDate = body.due_date ?? fabrics[idx].due_date;
+    if (fabrics[idx].stock_status === 'in_transit' && nextStockStatus === 'received' && !body.due_date) {
+      const creditDays = Math.max(0, Number(body.credit_days ?? fabrics[idx].credit_days ?? 30) || 0);
+      const baseDate = new Date(body.received_date || new Date().toISOString().slice(0, 10));
+      if (!Number.isNaN(baseDate.getTime())) {
+        baseDate.setDate(baseDate.getDate() + creditDays);
+        nextDueDate = baseDate.toISOString().slice(0, 10);
+      }
+    }
     fabrics[idx] = {
       ...fabrics[idx],
       ...body,
@@ -432,6 +442,7 @@ export async function PATCH(req: Request) {
       gst_percent: gstPercent,
       gst_amount: gstAmount,
       total_cost: subtotalCost + gstAmount,
+      due_date: nextDueDate,
     };
     await writeStore(FABRIC_KEY, FABRIC_FILE, fabrics);
     return NextResponse.json({ success: true, fabric: fabrics[idx] });

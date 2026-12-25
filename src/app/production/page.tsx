@@ -4349,7 +4349,7 @@ export default function ProductionPage() {
             const getFabBalance = (f: FabricBatch) =>
               Number(f.balance_due ?? ((Number(f.total_cost) || 0) - (Number(f.paid_amount) || 0)));
             const pendingPaymentFabrics = fabrics
-              .filter((f) => getFabBalance(f) > 0)
+              .filter((f) => getFabBalance(f) > 0 && f.stock_status !== 'in_transit')
               .sort((a, b) => (b.days_overdue ?? 0) - (a.days_overdue ?? 0));
             const inTransitFabrics = fabrics
               .filter((f) => f.stock_status === 'in_transit')
