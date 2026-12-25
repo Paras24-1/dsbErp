@@ -7,7 +7,7 @@ on:
       - demo/job-work
     paths:
       - 'android/**'
-      - 'capacitor.config.ts'
+      - 'capacitor.config.json'
       - 'mobile-web/**'
       - '.github/workflows/build-android.yml'
 
