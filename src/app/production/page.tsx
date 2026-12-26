@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import ErpGate from '@/components/ErpGate';
 import ColorAvgCalculator from '@/components/ColorAvgCalculator';
+import RejectionsLedger from '@/components/RejectionsLedger';
 import { useAuth } from '@/context/AuthContext';
 import {
   Factory, Camera, Upload, CheckCircle2, Search, CreditCard, Send,
@@ -207,6 +208,7 @@ const ALL_SECTION_IDS = [
   'scanner',
   'analytics',
   'color_avg',
+  'rejections',
   'assistant',
 ];
 
@@ -223,6 +225,7 @@ const NAV_ITEMS = [
   { id: 'scanner', label: 'AI Scanner', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'color_avg', label: 'Color Avg', icon: Scale },
+  { id: 'rejections', label: 'Rejections', icon: AlertTriangle },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
   { id: 'users', label: 'Users & Access', icon: ShieldCheck, ownerOnly: true },
   { id: 'audit', label: 'Activity & Trash', icon: Clock, ownerOnly: true },
@@ -240,7 +243,7 @@ export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const isContractor = role === 'contractor';
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'color_avg' | 'assistant' | 'users' | 'audit'
+    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'color_avg' | 'rejections' | 'assistant' | 'users' | 'audit'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -841,6 +844,7 @@ export default function ProductionPage() {
   const [newLotProcessRate, setNewLotProcessRate] = useState('0');
   const [newLotRetailPrice, setNewLotRetailPrice] = useState('');
   const [autoSendIssueWhatsApp, setAutoSendIssueWhatsApp] = useState(true);
+  const [autoSendPrinterWhatsApp, setAutoSendPrinterWhatsApp] = useState(true);
   const [undoItem, setUndoItem] = useState<{ label: string; restore: () => Promise<void> } | null>(null);
   const [barcodeModalLot, setBarcodeModalLot] = useState<LotRow | null>(null);
   const [tagData, setTagData] = useState<{
@@ -2238,6 +2242,20 @@ export default function ProductionPage() {
             '_blank'
           );
         }
+        if (autoSendPrinterWhatsApp && assignedLot.printer_name) {
+          setTimeout(() => {
+            sendPrinterWhatsApp({
+              lot_no: assignedLot.lot_no,
+              date: assignedDate,
+              printer_name: assignedLot.printer_name || '',
+              code: assignedLot.code,
+              size: assignedLot.size,
+              pieces: getGiven(assignedLot),
+              worker_name: contractor.name,
+              printer_status: assignedLot.printer_status,
+            });
+          }, autoSendAssignWhatsApp ? 500 : 0);
+        }
         await fetchData();
       } else {
         showToast(json.error || 'Failed to assign job-worker');
@@ -2394,6 +2412,20 @@ export default function ProductionPage() {
             '_blank'
           );
         }
+        if (autoSendPrinterWhatsApp && payload.printer_name) {
+          setTimeout(() => {
+            sendPrinterWhatsApp({
+              lot_no: lotNum,
+              date: payload.date,
+              printer_name: payload.printer_name || '',
+              code: payload.code,
+              size: payload.size,
+              pieces: given,
+              worker_name: payload.worker_name,
+              printer_status: payload.printer_status,
+            });
+          }, autoSendIssueWhatsApp && !isCutOnly ? 500 : 0);
+        }
         await fetchData();
       } else {
         showToast(`Error: ${json.error || 'Could not issue lot'}`);
@@ -2404,6 +2436,37 @@ export default function ProductionPage() {
     } finally {
       setIsSavingLot(false);
     }
+  };
+
+  const sendPrinterWhatsApp = (lotInfo: {
+    lot_no: number | string;
+    date: string;
+    printer_name: string;
+    code: string;
+    size?: string;
+    pieces: number;
+    worker_name: string;
+    printer_status?: string;
+  }) => {
+    const printerUnit = contractors.find(
+      (c) => c.name.trim().toLowerCase() === lotInfo.printer_name.trim().toLowerCase()
+    );
+    const rawPhone = (printerUnit?.phone || '').replace(/\D/g, '');
+    const waPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+    const msg = [
+      `*PRINTER / PROCESS SLIP — #${lotInfo.lot_no}*`,
+      `Date: ${lotInfo.date}`,
+      `Process Unit: ${lotInfo.printer_name}`,
+      `Design: ${lotInfo.code}${lotInfo.size ? ` (${lotInfo.size})` : ''}`,
+      `Qty: ${lotInfo.pieces} pcs`,
+      `For Contractor: ${lotInfo.worker_name}`,
+      `Status: ${lotInfo.printer_status === 'sent_to_contractor' ? 'Sent to Contractor' : 'At Printer'}`,
+    ].join('\n');
+    window.open(
+      waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
   };
 
   const handleAskAssistant = async (queryText?: string) => {
@@ -2521,6 +2584,7 @@ export default function ProductionPage() {
     products: { title: 'Product Master (Self-Service Catalog)', subtitle: `${customProducts.length} products · Manage rates, GSM, sizes & photos` },
     analytics: { title: 'Contractor Analytics', subtitle: 'Pending pieces & output breakdown across contractors' },
     color_avg: { title: 'Color-Wise Average Calculator', subtitle: 'Compare yard/mtr/kg per piece across colors — find best & highest consumption' },
+    rejections: { title: 'Rejections & Alterations Account', subtitle: 'Consolidated pool of rejected pcs, Master repair batches & panel/part swaps' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
     users: { title: 'Users & Access Control (Owner Only)', subtitle: `${erpUsers.length} users · Manage PINs, roles, Edit & Delete permissions` },
     audit: { title: 'Activity Log & Trash (Owner Only)', subtitle: `${auditLogs.length} logged actions · ${trashItems.length} soft-deleted items recoverable` },
@@ -3352,6 +3416,26 @@ export default function ProductionPage() {
                                     <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${lot.printer_status === 'at_printer' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
                                       Via {lot.printer_name} · {lot.printer_status === 'at_printer' ? 'At Printer' : 'Printed'}
                                     </span>
+                                    {!isContractor && (
+                                      <button
+                                        onClick={() =>
+                                          sendPrinterWhatsApp({
+                                            lot_no: lot.lot_no,
+                                            date: lot.date,
+                                            printer_name: lot.printer_name || '',
+                                            code: lot.code,
+                                            size: lot.size,
+                                            pieces: getGiven(lot),
+                                            worker_name: lot.worker_name,
+                                            printer_status: lot.printer_status,
+                                          })
+                                        }
+                                        title="Send Lot Slip to Printer / Embroidery on WhatsApp"
+                                        className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                                      >
+                                        WA Printer
+                                      </button>
+                                    )}
                                     {!isContractor && lot.printer_status === 'at_printer' && (
                                       <button
                                         onClick={async () => {
@@ -5513,6 +5597,15 @@ export default function ProductionPage() {
             <ColorAvgCalculator />
           )}
 
+          {!loading && activeView === 'rejections' && (
+            <RejectionsLedger
+              contractors={contractors}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              showToast={showToast}
+            />
+          )}
+
           {!loading && activeView === 'analytics' && (
             <div className="px-6 pb-8 pt-4 space-y-5">
               <div className="rounded-2xl border p-5 bg-white" style={{ borderColor: '#e5e7eb' }}>
@@ -7413,6 +7506,19 @@ export default function ProductionPage() {
                     className="w-4 h-4 accent-emerald-600"
                   />
                 </label>
+                {newLotPrinterName.trim() && (
+                  <label className="flex items-center justify-between p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-xs cursor-pointer">
+                    <span className="font-semibold text-purple-900">
+                      Also send Process Slip to Printer / Embroidery ({newLotPrinterName.trim()})
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={autoSendPrinterWhatsApp}
+                      onChange={(e) => setAutoSendPrinterWhatsApp(e.target.checked)}
+                      className="w-4 h-4 accent-purple-600"
+                    />
+                  </label>
+                )}
 
                 <div className="flex gap-3 pt-1">
                   <button type="button" onClick={() => setShowAddLotModal(false)} className="flex-1 py-2.5 rounded-xl border text-xs font-semibold text-slate-600" style={{ borderColor: '#e5e7eb' }}>
