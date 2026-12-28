@@ -4029,19 +4029,37 @@ export default function ProductionPage() {
                           )}
                         </div>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ background: c.total_pending_pcs > 0 ? '#fffbeb' : '#f0fdf4', color: c.total_pending_pcs > 0 ? '#d97706' : '#16a34a' }}>
-                          {c.total_pending_pcs > 0 ? `${c.total_pending_pcs} pcs pending` : 'All Received'}
+                          {String(c.role || '').toLowerCase().includes('cutting')
+                            ? 'Cutting Done'
+                            : c.total_pending_pcs > 0
+                            ? `${c.total_pending_pcs} pcs pending`
+                            : 'All Received'}
                         </span>
                       </div>
 
                       {/* Given vs Received Progress */}
                       <div>
-                        <div className="flex justify-between text-[11px] text-slate-500 mb-1">
-                          <span>Given: <b>{c.total_given}</b> · Recd: <b className="text-emerald-600">{c.total_received}</b></span>
-                          <span className="font-bold text-indigo-600">{pctRecd}%</span>
-                        </div>
-                        <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
-                          <div className="h-full rounded-full" style={{ width: `${pctRecd}%`, background: pctRecd === 100 ? '#10b981' : '#6366f1' }} />
-                        </div>
+                        {String(c.role || '').toLowerCase().includes('cutting') ? (
+                          <>
+                            <div className="flex justify-between text-[11px] text-slate-500 mb-1">
+                              <span>Total Cut: <b className="text-emerald-600">{c.total_given} pcs</b> · Issued to Contractors</span>
+                              <span className="font-bold text-emerald-600">100%</span>
+                            </div>
+                            <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
+                              <div className="h-full rounded-full" style={{ width: c.total_given > 0 ? '100%' : '0%', background: '#10b981' }} />
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="flex justify-between text-[11px] text-slate-500 mb-1">
+                              <span>Given: <b>{c.total_given}</b> · Recd: <b className="text-emerald-600">{c.total_received}</b></span>
+                              <span className="font-bold text-indigo-600">{pctRecd}%</span>
+                            </div>
+                            <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
+                              <div className="h-full rounded-full" style={{ width: `${pctRecd}%`, background: pctRecd === 100 ? '#10b981' : '#6366f1' }} />
+                            </div>
+                          </>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-3 gap-2 text-center">
@@ -5635,7 +5653,11 @@ export default function ProductionPage() {
                   </button>
                 </div>
                 <div className="space-y-3">
-                  {[...contractors].sort((a, b) => b.total_pending_pcs - a.total_pending_pcs).slice(0, 8).map((c) => {
+                  {[...contractors]
+                    .filter((c) => !String(c.role || '').toLowerCase().includes('cutting'))
+                    .sort((a, b) => b.total_pending_pcs - a.total_pending_pcs)
+                    .slice(0, 8)
+                    .map((c) => {
                     const pct = c.total_given > 0 ? Math.round((c.total_pending_pcs / c.total_given) * 100) : 0;
                     return (
                       <div key={c.id}>
@@ -6956,12 +6978,26 @@ export default function ProductionPage() {
               <div className="p-5 space-y-4">
                 <div className="grid grid-cols-3 gap-3 text-center">
                   <div className="rounded-xl p-3 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
-                    <div className="text-sm font-black text-indigo-600">{passbookContractor.total_given} / {passbookContractor.total_received}</div>
-                    <div className="text-[10px] text-slate-500">Given / Recd Pcs</div>
+                    <div className="text-sm font-black text-indigo-600">
+                      {String(passbookContractor.role || '').toLowerCase().includes('cutting')
+                        ? `${passbookContractor.total_given} pcs`
+                        : `${passbookContractor.total_given} / ${passbookContractor.total_received}`}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {String(passbookContractor.role || '').toLowerCase().includes('cutting')
+                        ? 'Total Cut Pcs'
+                        : 'Given / Recd Pcs'}
+                    </div>
                   </div>
                   <div className="rounded-xl p-3 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
-                    <div className="text-sm font-black text-amber-600">{passbookContractor.total_pending_pcs} pcs</div>
-                    <div className="text-[10px] text-slate-500">Pending Balance</div>
+                    <div className="text-sm font-black" style={{ color: String(passbookContractor.role || '').toLowerCase().includes('cutting') ? '#059669' : '#d97706' }}>
+                      {passbookContractor.total_pending_pcs} pcs
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {String(passbookContractor.role || '').toLowerCase().includes('cutting')
+                        ? 'Pending (Cut & Issued)'
+                        : 'Pending Balance'}
+                    </div>
                   </div>
                   <div className="rounded-xl p-3 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
                     <div className="text-sm font-black" style={{ color: passbookContractor.pending_balance < 0 ? '#0284c7' : '#059669' }}>

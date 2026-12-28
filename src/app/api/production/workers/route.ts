@@ -57,7 +57,9 @@ export async function GET(req: Request) {
         (acc: number, l: any) => acc + (Number(l.shortage_qty) || 0),
         0
       );
-      const totalPendingPcs = Math.max(0, totalGiven - (totalReceived + totalRejection + totalShortage));
+      const totalPendingPcs = isCuttingMaster
+        ? 0
+        : Math.max(0, totalGiven - (totalReceived + totalRejection + totalShortage));
       const grossEarned = isCuttingMaster
         ? workerLots.reduce(
             (acc: number, l: any) =>
