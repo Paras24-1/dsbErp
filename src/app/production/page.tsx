@@ -6964,47 +6964,65 @@ export default function ProductionPage() {
           </div>
         )}
 
-        {/* Contractor Passbook Modal */}
-        {showPassbookModal && passbookContractor && (
+        {/* Contractor / Cutting Master Passbook Modal */}
+        {showPassbookModal && passbookContractor && (() => {
+          const isMaster = String(passbookContractor.role || '').toLowerCase().includes('cutting');
+          const pNameNorm = String(passbookContractor.name || '').trim().toUpperCase();
+          const passbookLots = lots
+            .filter((l) =>
+              isMaster
+                ? String(l.master || '').trim().toUpperCase() === pNameNorm
+                : l.worker_id === passbookContractor.id ||
+                  String(l.worker_name || '').trim().toUpperCase() === pNameNorm
+            )
+            .sort((a, b) => Number(b.lot_no) - Number(a.lot_no));
+          const passbookPayments = payments.filter(
+            (p) =>
+              p.worker_id === passbookContractor.id ||
+              String(p.worker_name || '').trim().toUpperCase() === pNameNorm
+          );
+          return (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}>
-            <div className="w-full max-w-lg rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
-              <div className="px-5 py-4 border-b flex items-center justify-between" style={{ background: '#0a0e1a' }}>
+            <div className="w-full max-w-xl rounded-2xl border overflow-hidden bg-white max-h-[90vh] flex flex-col" style={{ borderColor: '#e5e7eb' }}>
+              <div className="px-5 py-4 border-b flex items-center justify-between flex-shrink-0" style={{ background: '#0a0e1a' }}>
                 <div>
-                  <div className="text-sm font-bold text-white">Contractor Passbook — {passbookContractor.name}</div>
+                  <div className="text-sm font-bold text-white">
+                    {isMaster ? 'Cutting Master Ledger' : 'Contractor Passbook'} — {passbookContractor.name}
+                  </div>
                   <div className="text-xs mt-0.5 text-indigo-300">{passbookContractor.hindi_name}</div>
                 </div>
                 <button onClick={() => setShowPassbookModal(false)}><X className="w-4 h-4 text-slate-400" /></button>
               </div>
-              <div className="p-5 space-y-4">
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="rounded-xl p-3 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
+              <div className="p-5 space-y-4 overflow-y-auto">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+                  <div className="rounded-xl p-2.5 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
                     <div className="text-sm font-black text-indigo-600">
-                      {String(passbookContractor.role || '').toLowerCase().includes('cutting')
-                        ? `${passbookContractor.total_given} pcs`
+                      {isMaster
+                        ? `${passbookContractor.total_given}`
                         : `${passbookContractor.total_given} / ${passbookContractor.total_received}`}
                     </div>
                     <div className="text-[10px] text-slate-500">
-                      {String(passbookContractor.role || '').toLowerCase().includes('cutting')
-                        ? 'Total Cut Pcs'
-                        : 'Given / Recd Pcs'}
+                      {isMaster ? 'Total Cut Pcs' : 'Given / Recd'}
                     </div>
                   </div>
-                  <div className="rounded-xl p-3 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
-                    <div className="text-sm font-black" style={{ color: String(passbookContractor.role || '').toLowerCase().includes('cutting') ? '#059669' : '#d97706' }}>
-                      {passbookContractor.total_pending_pcs} pcs
+                  <div className="rounded-xl p-2.5 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
+                    <div className="text-sm font-black text-slate-900">
+                      ₹{passbookContractor.gross_earned.toLocaleString('en-IN')}
                     </div>
-                    <div className="text-[10px] text-slate-500">
-                      {String(passbookContractor.role || '').toLowerCase().includes('cutting')
-                        ? 'Pending (Cut & Issued)'
-                        : 'Pending Balance'}
-                    </div>
+                    <div className="text-[10px] text-slate-500">Total Earned</div>
                   </div>
-                  <div className="rounded-xl p-3 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
-                    <div className="text-sm font-black" style={{ color: passbookContractor.pending_balance < 0 ? '#0284c7' : '#059669' }}>
+                  <div className="rounded-xl p-2.5 bg-slate-50 border" style={{ borderColor: '#e5e7eb' }}>
+                    <div className="text-sm font-black text-emerald-600">
+                      ₹{passbookContractor.total_paid.toLocaleString('en-IN')}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Total Paid</div>
+                  </div>
+                  <div className="rounded-xl p-2.5 border" style={{ borderColor: passbookContractor.pending_balance > 0 ? '#fde68a' : '#a7f3d0', background: passbookContractor.pending_balance > 0 ? '#fffbeb' : '#ecfdf5' }}>
+                    <div className="text-sm font-black" style={{ color: passbookContractor.pending_balance > 0 ? '#b45309' : passbookContractor.pending_balance < 0 ? '#0284c7' : '#059669' }}>
                       ₹{Math.abs(passbookContractor.pending_balance).toLocaleString('en-IN')}
                     </div>
-                    <div className="text-[10px] text-slate-500">
-                      {passbookContractor.pending_balance < 0 ? 'Advance Paid' : 'Payment Due'}
+                    <div className="text-[10px] text-slate-600 font-semibold">
+                      {passbookContractor.pending_balance < 0 ? 'Advance Paid' : 'Balance Due'}
                     </div>
                   </div>
                 </div>
@@ -7017,38 +7035,100 @@ export default function ProductionPage() {
                       setPayNotes('');
                       setShowPayModal(true);
                     }}
-                    className="w-full py-2 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5"
                     style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
                   >
-                    <CreditCard className="w-3.5 h-3.5" /> Pay {passbookContractor.name} (Any Amount)
+                    <CreditCard className="w-3.5 h-3.5" />
+                    {passbookContractor.pending_balance > 0
+                      ? `Pay ${passbookContractor.name} (Due: ₹${passbookContractor.pending_balance.toLocaleString('en-IN')})`
+                      : `Pay ${passbookContractor.name} (Any Amount)`}
                   </button>
                 )}
-                <div className="rounded-xl overflow-hidden border max-h-64 overflow-y-auto" style={{ borderColor: '#e5e7eb' }}>
-                  {lots.filter((l) => l.worker_name === passbookContractor.name).map((lot, i) => {
-                    const p = getPending(lot);
-                    return (
-                      <div key={i} className="flex items-center px-4 py-2.5 border-b text-xs gap-2" style={{ borderColor: '#f3f4f6' }}>
-                        <span className="font-mono font-black text-[11px] px-2 py-0.5 rounded-lg bg-slate-900 text-white">#{lot.lot_no}</span>
-                        <span className="font-mono text-slate-600">{lot.code}</span>
-                        <span className="text-slate-500 mr-auto">G: {getGiven(lot)} · R: {getReceived(lot)} · P: <b className="text-amber-600">{p}</b></span>
-                        <span className="font-bold text-emerald-600">₹{lot.wage_earned.toLocaleString('en-IN')}</span>
-                        {!isContractor && canEdit && p > 0 && (
-                          <button
-                            onClick={() => { setShowPassbookModal(false); openReceiveModal(lot); }}
-                            className="px-2 py-1 rounded-lg text-[10px] font-bold text-white"
-                            style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
-                          >
-                            + Receive
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
+
+                {/* Lot-Wise Ledger */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Lot-Wise Ledger ({passbookLots.length} lots)
+                  </div>
+                  <div className="rounded-xl overflow-hidden border max-h-56 overflow-y-auto" style={{ borderColor: '#e5e7eb' }}>
+                    {passbookLots.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-400">No lots recorded yet.</div>
+                    ) : (
+                      passbookLots.map((lot, i) => {
+                        const given = getGiven(lot);
+                        const p = getPending(lot);
+                        const cutRate = Number(lot.cutting_rate) || 0;
+                        const cutAmount = given * cutRate;
+                        return (
+                          <div key={i} className="flex items-center px-3 py-2.5 border-b text-xs gap-2" style={{ borderColor: '#f3f4f6' }}>
+                            <span className="font-mono font-black text-[11px] px-2 py-0.5 rounded-lg bg-slate-900 text-white">#{lot.lot_no}</span>
+                            <div className="min-w-0 mr-auto">
+                              <div className="font-mono font-bold text-slate-700 truncate">
+                                {lot.code} <span className="text-[10px] font-normal text-slate-400">· {lot.date}</span>
+                              </div>
+                              {isMaster ? (
+                                <div className="text-[11px] text-slate-500">
+                                  Cut: <b className="text-slate-800">{given} pcs</b> × ₹{cutRate}/pc
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-slate-500">
+                                  G: {given} · R: {getReceived(lot)} · P: <b className="text-amber-600">{p}</b>
+                                </div>
+                              )}
+                            </div>
+                            <span className="font-black text-emerald-600 whitespace-nowrap">
+                              ₹{(isMaster ? cutAmount : Number(lot.wage_earned) || 0).toLocaleString('en-IN')}
+                            </span>
+                            {!isMaster && !isContractor && canEdit && p > 0 && (
+                              <button
+                                onClick={() => { setShowPassbookModal(false); openReceiveModal(lot); }}
+                                className="px-2 py-1 rounded-lg text-[10px] font-bold text-white"
+                                style={{ background: 'linear-gradient(135deg,#10b981,#059669)' }}
+                              >
+                                + Receive
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Payments & Deductions History */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Payments &amp; Deductions ({passbookPayments.length})
+                  </div>
+                  <div className="rounded-xl overflow-hidden border max-h-40 overflow-y-auto" style={{ borderColor: '#e5e7eb' }}>
+                    {passbookPayments.length === 0 ? (
+                      <div className="p-3 text-center text-xs text-slate-400">No payments recorded yet.</div>
+                    ) : (
+                      passbookPayments.map((pay, i) => {
+                        const isDed = pay.entry_type === 'deduction' || String(pay.mode || '').toLowerCase() === 'deduction';
+                        return (
+                          <div key={pay.id || i} className="flex items-center px-3 py-2 border-b text-xs gap-2" style={{ borderColor: '#f3f4f6' }}>
+                            <span className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded ${isDed ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                              {pay.id}
+                            </span>
+                            <div className="min-w-0 mr-auto">
+                              <div className="text-[11px] font-semibold text-slate-700 truncate">{pay.notes || pay.mode}</div>
+                              <div className="text-[10px] text-slate-400">{pay.date} · {pay.mode}</div>
+                            </div>
+                            <span className={`font-black whitespace-nowrap ${isDed ? 'text-rose-600' : 'text-emerald-600'}`}>
+                              -₹{Number(pay.amount).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* Issue New Manual Lot Modal */}
         {showAddLotModal && (

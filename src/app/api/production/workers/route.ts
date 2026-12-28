@@ -35,10 +35,11 @@ export async function GET(req: Request) {
 
     const workerStats = workers.map((w: any) => {
       const isCuttingMaster = String(w.role || '').toLowerCase().includes('cutting');
+      const wNameNorm = String(w.name || '').trim().toUpperCase();
       const workerLots = lots.filter((l: any) =>
         isCuttingMaster
-          ? l.master?.toUpperCase() === w.name?.toUpperCase()
-          : l.worker_id === w.id || l.worker_name?.toUpperCase() === w.name?.toUpperCase()
+          ? String(l.master || '').trim().toUpperCase() === wNameNorm
+          : l.worker_id === w.id || String(l.worker_name || '').trim().toUpperCase() === wNameNorm
       );
 
       const totalGiven = workerLots.reduce(
