@@ -7026,24 +7026,85 @@ export default function ProductionPage() {
                     </div>
                   </div>
                 </div>
-                {canPay && (
+                <div className={`grid gap-2 ${canPay ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                  {canPay && (
+                    <button
+                      onClick={() => {
+                        setShowPassbookModal(false);
+                        setSelectedContractorForPay(passbookContractor);
+                        setPayAmount(passbookContractor.pending_balance > 0 ? String(passbookContractor.pending_balance) : '');
+                        setPayNotes('');
+                        setShowPayModal(true);
+                      }}
+                      className="w-full py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                      style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      {passbookContractor.pending_balance > 0
+                        ? `Pay (Due: ₹${passbookContractor.pending_balance.toLocaleString('en-IN')})`
+                        : `Pay ${passbookContractor.name}`}
+                    </button>
+                  )}
                   <button
+                    type="button"
                     onClick={() => {
-                      setShowPassbookModal(false);
-                      setSelectedContractorForPay(passbookContractor);
-                      setPayAmount(passbookContractor.pending_balance > 0 ? String(passbookContractor.pending_balance) : '');
-                      setPayNotes('');
-                      setShowPayModal(true);
+                      const rawPhone = (passbookContractor.phone || '').replace(/\D/g, '');
+                      const waPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+                      const ded = Number(passbookContractor.total_deductions ?? 0);
+                      const paidOnly = Number(passbookContractor.total_cash_bank_paid ?? passbookContractor.total_paid);
+                      const bal = Number(passbookContractor.pending_balance) || 0;
+                      const todayStr = new Date().toISOString().slice(0, 10);
+                      const lines = [
+                        isMaster
+                          ? `*CUTTING MASTER HISAB — ${passbookContractor.name}*`
+                          : `*CONTRACTOR HISAB — ${passbookContractor.name}*`,
+                        `Date: ${todayStr}`,
+                        '',
+                        isMaster
+                          ? `Total Cut Pcs: ${passbookContractor.total_given} pcs`
+                          : `Given: ${passbookContractor.total_given} pcs | Recd: ${passbookContractor.total_received} pcs | Pending: *${passbookContractor.total_pending_pcs} pcs*`,
+                        `Total Earned: ₹${passbookContractor.gross_earned.toLocaleString('en-IN')}`,
+                        `Total Paid: ₹${paidOnly.toLocaleString('en-IN')}`,
+                        ded > 0 ? `Deductions (Panni/Tag/Label): ₹${ded.toLocaleString('en-IN')}` : '__SKIP__',
+                        bal > 0
+                          ? `*Balance Due: ₹${bal.toLocaleString('en-IN')}*`
+                          : bal < 0
+                          ? `*Advance Paid: ₹${Math.abs(bal).toLocaleString('en-IN')}*`
+                          : `*Balance: ₹0 (Settled)*`,
+                      ];
+                      if (isMaster) {
+                        if (passbookLots.length > 0) {
+                          lines.push('', '*Lot-Wise Cutting:*');
+                          passbookLots.slice(0, 15).forEach((l) => {
+                            const g = getGiven(l);
+                            const r = Number(l.cutting_rate) || 0;
+                            lines.push(`• #${l.lot_no} ${l.code}: ${g} pcs × ₹${r} = ₹${(g * r).toLocaleString('en-IN')}`);
+                          });
+                        }
+                      } else {
+                        const pendingLotsList = passbookLots.filter((l) => getPending(l) > 0);
+                        if (pendingLotsList.length > 0) {
+                          lines.push('', '*Pending Lots:*');
+                          pendingLotsList.slice(0, 15).forEach((l) => {
+                            lines.push(`• #${l.lot_no} ${l.code}: ${getPending(l)} pcs pending (G:${getGiven(l)}, R:${getReceived(l)})`);
+                          });
+                        }
+                      }
+                      const msg = lines.filter((x) => x !== null && x !== undefined && x !== '__SKIP__').join('\n');
+                      window.open(
+                        waPhone
+                          ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+                          : `https://wa.me/?text=${encodeURIComponent(msg)}`,
+                        '_blank',
+                        'noopener,noreferrer'
+                      );
                     }}
-                    className="w-full py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                    style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}
+                    className="w-full py-2.5 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700"
                   >
-                    <CreditCard className="w-3.5 h-3.5" />
-                    {passbookContractor.pending_balance > 0
-                      ? `Pay ${passbookContractor.name} (Due: ₹${passbookContractor.pending_balance.toLocaleString('en-IN')})`
-                      : `Pay ${passbookContractor.name} (Any Amount)`}
+                    <Send className="w-3.5 h-3.5" />
+                    Send Hisab on WhatsApp
                   </button>
-                )}
+                </div>
 
                 {/* Lot-Wise Ledger */}
                 <div className="space-y-1.5">
