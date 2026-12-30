@@ -16,6 +16,27 @@ export async function GET(req: Request) {
       readStore<any[]>(KEY, FILE, []),
       readStore<any[]>(RECEIPTS_KEY, RECEIPTS_FILE, []),
     ]);
+    // Security: Cutting Master ONLY sees their own lots — never contractor name, assign status, or stitching rates
+    if (auth.session.role === 'cutting_master') {
+      const mNorm = String(auth.session.name || '').trim().toUpperCase();
+      const myLots = lots
+        .filter((l: any) => String(l.master || '').trim().toUpperCase() === mNorm)
+        .map((l: any) => ({
+          lot_no: l.lot_no,
+          date: l.date,
+          code: l.code,
+          size: l.size,
+          given_qty: Number(l.given_qty ?? l.pieces) || 0,
+          pieces: Number(l.given_qty ?? l.pieces) || 0,
+          master: l.master,
+          cutting_rate: Number(l.cutting_rate) || 0,
+          fabric_id: l.fabric_id || '',
+          fabric_name: l.fabric_name || '',
+          fabric_consumed_mtr: Number(l.fabric_consumed_mtr) || 0,
+          approval_status: l.approval_status || 'approved',
+        }));
+      return NextResponse.json({ success: true, lots: myLots, receive_receipts: [] });
+    }
     return NextResponse.json({ success: true, lots, receive_receipts });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
@@ -23,13 +44,19 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff', 'cutting_master'] });
   if (auth.error) return auth.error;
+  if (auth.session.role !== 'owner' && auth.session.role !== 'cutting_master' && !auth.session.canEdit) {
+    return NextResponse.json({ success: false, error: 'Edit permission required.' }, { status: 403 });
+  }
   try {
     const body = await req.json();
     const existing = await readStore<any[]>(KEY, FILE, []);
 
     if (Array.isArray(body.lots)) {
+      if (auth.session.role === 'cutting_master') {
+        return NextResponse.json({ success: false, error: 'Bulk upload not permitted for Cutting Master.' }, { status: 403 });
+      }
       const existingNos = new Set(existing.map((l: any) => Number(l.lot_no)));
       const dupes: number[] = [];
       const seenInBatch = new Set<number>();
@@ -58,10 +85,25 @@ export async function POST(req: Request) {
       await writeStore(KEY, FILE, newLots);
       return NextResponse.json({ success: true, count: normalized.length });
     } else {
+      const isCuttingMasterRole = auth.session.role === 'cutting_master';
       const single = {
         ...body,
+        ...(isCuttingMasterRole
+          ? {
+              status: 'cut_only',
+              worker_id: 'CUT_ONLY',
+              worker_name: 'UNASSIGNED',
+              worker_hindi: 'Cut Only · Pending Approval',
+              master: auth.session.name,
+              stitching_rate: 0,
+              wage_earned: 0,
+              approval_status: 'pending_approval',
+              submitted_by_role: 'cutting_master',
+              submitted_by_name: auth.session.name,
+            }
+          : {}),
         given_qty: Number(body.given_qty ?? body.pieces) || 0,
-        received_qty: Number(body.received_qty ?? 0) || 0,
+        received_qty: isCuttingMasterRole ? 0 : Number(body.received_qty ?? 0) || 0,
         barcode:
           body.barcode ||
           `LS-${body.lot_no}-${String(body.code || 'LOT').replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase() || 'LOT'}`,
@@ -143,8 +185,11 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff'], requireEdit: true });
+  const auth = await requireAuth(req, { roles: ['owner', 'manager', 'staff', 'warehouse'] });
   if (auth.error) return auth.error;
+  if (auth.session.role !== 'owner' && auth.session.role !== 'warehouse' && !auth.session.canEdit) {
+    return NextResponse.json({ success: false, error: 'Edit permission required.' }, { status: 403 });
+  }
   try {
     const body = await req.json();
     const {
@@ -257,6 +302,47 @@ export async function PATCH(req: Request) {
     const totalAccounted = nextReceived + nextRejection + nextShortage;
 
     const loc = receive_location === 'Shop' ? 'Shop' : 'Warehouse';
+
+    // Warehouse Receiver submits receive entry into Owner's Pending Approval Queue (does NOT mutate lot yet)
+    if (auth.session.role === 'warehouse') {
+      const receipts = await readStore<any[]>(RECEIPTS_KEY, RECEIPTS_FILE, []);
+      const nextSerial = receipts.reduce((max, r) => Math.max(max, Number(r.serial_no) || 0), 0) + 1;
+      const pendingReceipt = {
+        id: `REC-${String(nextSerial).padStart(3, '0')}`,
+        serial_no: nextSerial,
+        date: received_date || new Date().toISOString().slice(0, 10),
+        lot_no: lot.lot_no,
+        code: lot.code,
+        worker_id: lot.worker_id || '',
+        worker_name: lot.worker_name || '',
+        good_recd: addRecd,
+        rejection: addRej,
+        shortage: addShort,
+        remaining_pending: Math.max(0, pending - totalAdd),
+        location: loc,
+        receive_location: loc,
+        notes: closure_note ? String(closure_note).trim() : '',
+        approval_status: 'pending_approval',
+        submitted_by_name: auth.session.name,
+        submitted_by_role: 'warehouse',
+        created_at: new Date().toISOString(),
+      };
+      receipts.unshift(pendingReceipt);
+      await writeStore(RECEIPTS_KEY, RECEIPTS_FILE, receipts);
+      await logAudit(req, {
+        action: 'RECEIVE',
+        entity_type: 'receive_receipt',
+        entity_id: pendingReceipt.id,
+        label: `Lot #${lot.lot_no} (${pendingReceipt.id} - Pending Approval)`,
+        details: `Warehouse submitted +${addRecd} Recd, +${addRej} Rej, +${addShort} Short → ${loc}`,
+      });
+      return NextResponse.json({
+        success: true,
+        pending_approval: true,
+        receipt: pendingReceipt,
+      });
+    }
+
     const prevWh = lot.warehouse_recd_qty !== undefined ? Number(lot.warehouse_recd_qty) || 0 : currentReceived;
     const prevShop = lot.shop_recd_qty !== undefined ? Number(lot.shop_recd_qty) || 0 : 0;
 

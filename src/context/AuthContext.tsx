@@ -2,13 +2,13 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 
-export type UserRole = 'owner' | 'manager' | 'staff' | 'contractor' | null;
+export type UserRole = 'owner' | 'manager' | 'staff' | 'contractor' | 'cutting_master' | 'warehouse' | null;
 
 export interface AuthUser {
   id?: string;
   name: string;
   email?: string;
-  role: 'owner' | 'manager' | 'staff' | 'contractor';
+  role: 'owner' | 'manager' | 'staff' | 'contractor' | 'cutting_master' | 'warehouse';
   title: string;
   contractorId?: string;
   contractorName?: string;

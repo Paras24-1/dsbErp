@@ -97,6 +97,10 @@ export async function POST(req: Request) {
       const roleLabel =
         matched.role === 'owner'
           ? 'Owner & Admin'
+          : matched.role === 'cutting_master'
+          ? 'Cutting Master'
+          : matched.role === 'warehouse'
+          ? 'Warehouse Receiver'
           : matched.role === 'staff'
           ? 'Floor Supervisor'
           : 'Production Manager';

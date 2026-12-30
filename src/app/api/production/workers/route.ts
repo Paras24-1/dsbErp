@@ -102,6 +102,14 @@ export async function GET(req: Request) {
       };
     });
 
+    // Security: Cutting Master only receives their own balance & payment history
+    if (auth.session.role === 'cutting_master') {
+      const mNorm = String(auth.session.name || '').trim().toUpperCase();
+      const myStat = workerStats.filter((w: any) => String(w.name || '').trim().toUpperCase() === mNorm);
+      const myPayments = payments.filter((p: any) => String(p.worker_name || '').trim().toUpperCase() === mNorm);
+      return NextResponse.json({ success: true, workers: myStat, payments: myPayments });
+    }
+
     return NextResponse.json({ success: true, workers: workerStats, payments });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });

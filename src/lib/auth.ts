@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 export const SESSION_COOKIE_NAME = 'jobwork_erp_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
-export type SessionRole = 'owner' | 'manager' | 'staff' | 'contractor';
+export type SessionRole = 'owner' | 'manager' | 'staff' | 'contractor' | 'cutting_master' | 'warehouse';
 
 export interface SessionUser {
   id?: string;
@@ -86,7 +86,7 @@ export function verifySessionToken(token: string | undefined | null): SessionUse
     const parsed = JSON.parse(base64UrlDecode(encodedPayload)) as SessionPayload;
     if (!parsed || typeof parsed.exp !== 'number') return null;
     if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
-    if (!['owner', 'manager', 'staff', 'contractor'].includes(parsed.role)) return null;
+    if (!['owner', 'manager', 'staff', 'contractor', 'cutting_master', 'warehouse'].includes(parsed.role)) return null;
 
     const { exp: _exp, ...user } = parsed;
     return user;

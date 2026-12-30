@@ -87,7 +87,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'This Email is already assigned to another user' }, { status: 400 });
     }
 
-    const role = body.role === 'owner' ? 'owner' : body.role === 'staff' ? 'staff' : 'manager';
+    const role =
+      body.role === 'owner'
+        ? 'owner'
+        : body.role === 'cutting_master'
+        ? 'cutting_master'
+        : body.role === 'warehouse'
+        ? 'warehouse'
+        : body.role === 'staff'
+        ? 'staff'
+        : 'manager';
     const newUser: any = {
       id: `USR-${Date.now().toString().slice(-5)}`,
       name: (body.name || 'Staff User').trim(),

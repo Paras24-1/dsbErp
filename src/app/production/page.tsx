@@ -5,6 +5,9 @@ import Link from 'next/link';
 import ErpGate from '@/components/ErpGate';
 import ColorAvgCalculator from '@/components/ColorAvgCalculator';
 import RejectionsLedger from '@/components/RejectionsLedger';
+import ApprovalsQueue from '@/components/ApprovalsQueue';
+import CuttingMasterPortal from '@/components/CuttingMasterPortal';
+import WarehousePortal from '@/components/WarehousePortal';
 import { useAuth } from '@/context/AuthContext';
 import {
   Factory, Camera, Upload, CheckCircle2, Search, CreditCard, Send,
@@ -186,7 +189,7 @@ interface ErpUser {
   email?: string;
   hasPin?: boolean;
   hasPassword?: boolean;
-  role: 'owner' | 'manager' | 'staff';
+  role: 'owner' | 'manager' | 'staff' | 'cutting_master' | 'warehouse';
   pin?: string;
   canEdit: boolean;
   canDelete: boolean;
@@ -227,6 +230,7 @@ const NAV_ITEMS = [
   { id: 'color_avg', label: 'Color Avg', icon: Scale },
   { id: 'rejections', label: 'Rejections', icon: AlertTriangle },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
+  { id: 'approvals', label: 'Approvals', icon: CheckCircle2, ownerOnly: true },
   { id: 'users', label: 'Users & Access', icon: ShieldCheck, ownerOnly: true },
   { id: 'audit', label: 'Activity & Trash', icon: Clock, ownerOnly: true },
 ];
@@ -243,7 +247,7 @@ export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const isContractor = role === 'contractor';
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'color_avg' | 'rejections' | 'assistant' | 'users' | 'audit'
+    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'color_avg' | 'rejections' | 'assistant' | 'approvals' | 'users' | 'audit'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -705,7 +709,7 @@ export default function ProductionPage() {
   const [usrName, setUsrName] = useState('');
   const [usrEmail, setUsrEmail] = useState('');
   const [usrPassword, setUsrPassword] = useState('');
-  const [usrRole, setUsrRole] = useState<'owner' | 'manager' | 'staff'>('manager');
+  const [usrRole, setUsrRole] = useState<'owner' | 'manager' | 'staff' | 'cutting_master' | 'warehouse'>('manager');
   const [usrPin, setUsrPin] = useState('');
   const [usrCanEdit, setUsrCanEdit] = useState(true);
   const [usrCanDelete, setUsrCanDelete] = useState(false);
@@ -2586,11 +2590,28 @@ export default function ProductionPage() {
     color_avg: { title: 'Color-Wise Average Calculator', subtitle: 'Compare yard/mtr/kg per piece across colors — find best & highest consumption' },
     rejections: { title: 'Rejections & Alterations Account', subtitle: 'Consolidated pool of rejected pcs, Master repair batches & panel/part swaps' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
+    approvals: { title: 'Pending Approval Queue (Owner Only)', subtitle: 'Approve Cutting Master entries & Warehouse receive entries' },
     users: { title: 'Users & Access Control (Owner Only)', subtitle: `${erpUsers.length} users · Manage PINs, roles, Edit & Delete permissions` },
     audit: { title: 'Activity Log & Trash (Owner Only)', subtitle: `${auditLogs.length} logged actions · ${trashItems.length} soft-deleted items recoverable` },
   };
 
   const currentPage = PAGE_TITLES[activeView] || PAGE_TITLES.overview;
+
+  // Dedicated restricted portals for Cutting Master & Warehouse Receiver
+  if (role === 'cutting_master') {
+    return (
+      <ErpGate pageTitle="Cutting Master Portal" pageSubtitle="Cut Entry & Private Ledger" requiredRole="manager">
+        <CuttingMasterPortal masterName={user?.name || 'Master'} />
+      </ErpGate>
+    );
+  }
+  if (role === 'warehouse') {
+    return (
+      <ErpGate pageTitle="Warehouse Receive Portal" pageSubtitle="Receive Stock → Pending Approval Queue" requiredRole="manager">
+        <WarehousePortal staffName={user?.name || 'Warehouse Staff'} />
+      </ErpGate>
+    );
+  }
 
   return (
     <ErpGate pageTitle="Job-Work & Contractor ERP" pageSubtitle="Contractor Tracking, Given vs Received & Payments" requiredRole="manager">
@@ -5615,6 +5636,25 @@ export default function ProductionPage() {
             <ColorAvgCalculator />
           )}
 
+          {!loading && activeView === 'approvals' && role === 'owner' && (
+            <ApprovalsQueue
+              showToast={showToast}
+              onDataChanged={fetchData}
+              onOpenAssign={(lotNo) => {
+                const target = lots.find((l) => Number(l.lot_no) === Number(lotNo));
+                setActiveView('list');
+                if (target) {
+                  setAssignModalLot(target);
+                  setAssignRate(String(target.stitching_rate || ''));
+                  setAssignDate(target.date || new Date().toISOString().slice(0, 10));
+                  if (contractors.length > 0 && !assignContractorId) {
+                    setAssignContractorId(contractors[0].id);
+                  }
+                }
+              }}
+            />
+          )}
+
           {!loading && activeView === 'rejections' && (
             <RejectionsLedger
               contractors={contractors}
@@ -8325,7 +8365,7 @@ export default function ProductionPage() {
                   <select
                     value={usrRole}
                     onChange={(e) => {
-                      const next = e.target.value as 'owner' | 'manager' | 'staff';
+                      const next = e.target.value as 'owner' | 'manager' | 'staff' | 'cutting_master' | 'warehouse';
                       setUsrRole(next);
                       if (next === 'owner') {
                         setUsrCanEdit(true);
@@ -8347,10 +8387,12 @@ export default function ProductionPage() {
                     <option value="owner">Owner (Full Access + User Management)</option>
                     <option value="manager">Manager (Operations + Configurable Permissions)</option>
                     <option value="staff">Staff / Floor (Issue &amp; Receive Lots Only)</option>
+                    <option value="cutting_master">Cutting Master (Cut Entry + Own Ledger Only)</option>
+                    <option value="warehouse">Warehouse Receiver (Receive → Approval Queue)</option>
                   </select>
                 </div>
 
-                {usrRole !== 'owner' && (
+                {usrRole !== 'owner' && usrRole !== 'cutting_master' && usrRole !== 'warehouse' && (
                   <>
                     <div className="p-3.5 rounded-xl bg-slate-50 border space-y-2.5" style={{ borderColor: '#e5e7eb' }}>
                       <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">Action Permissions</div>

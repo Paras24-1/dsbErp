@@ -118,6 +118,26 @@ export async function GET(req: Request) {
       };
     });
 
+    // Security: Cutting Master only sees fabric names & available qty — NEVER rates, vendor names, or payments
+    if (auth.session.role === 'cutting_master') {
+      const safeFabrics = enriched
+        .filter((f: any) => f.stock_status !== 'in_transit' && (Number(f.remaining_mtr) || 0) > 0)
+        .map((f: any) => ({
+          id: f.id,
+          fabric_name: f.fabric_name,
+          unit: f.unit || 'mtr',
+          remaining_mtr: f.remaining_mtr,
+          stock_status: f.stock_status,
+        }));
+      return NextResponse.json({
+        success: true,
+        fabrics: safeFabrics,
+        fabricPayments: [],
+        fabricVendors: [],
+        fabricGrs: [],
+      });
+    }
+
     return NextResponse.json({
       success: true,
       fabrics: enriched,
