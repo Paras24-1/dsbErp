@@ -8392,6 +8392,44 @@ export default function ProductionPage() {
                   </select>
                 </div>
 
+                {usrRole === 'cutting_master' && (() => {
+                  const cuttingMasters = Array.from(
+                    new Set([
+                      ...contractors
+                        .filter((c) => String(c.role || '').toLowerCase().includes('cutting'))
+                        .map((c) => c.name.trim()),
+                      ...lots
+                        .map((l) => String(l.master || '').trim())
+                        .filter((m) => m && m.toUpperCase() !== 'MAIN' && m.toUpperCase() !== 'UNASSIGNED'),
+                    ].filter(Boolean))
+                  );
+                  return (
+                    <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-1.5">
+                      <label className="text-[11px] font-bold text-indigo-900 block">
+                        Select Existing Cutting Master (auto-links their ledger)
+                      </label>
+                      <select
+                        value={cuttingMasters.includes(usrName.trim()) ? usrName.trim() : ''}
+                        onChange={(e) => {
+                          if (e.target.value) setUsrName(e.target.value);
+                        }}
+                        className="w-full px-3 py-2 text-xs font-bold rounded-xl border bg-white"
+                        style={{ borderColor: '#c7d2fe' }}
+                      >
+                        <option value="">
+                          {cuttingMasters.length > 0 ? '— Pick a Cutting Master —' : '— No existing Cutting Masters found —'}
+                        </option>
+                        {cuttingMasters.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                      <p className="text-[10px] text-indigo-700">
+                        Selecting a master automatically sets the User Name above so their past &amp; future cut lots link cleanly.
+                      </p>
+                    </div>
+                  );
+                })()}
+
                 {usrRole !== 'owner' && usrRole !== 'cutting_master' && usrRole !== 'warehouse' && (
                   <>
                     <div className="p-3.5 rounded-xl bg-slate-50 border space-y-2.5" style={{ borderColor: '#e5e7eb' }}>
