@@ -36,11 +36,12 @@ export async function GET(req: Request) {
     const workerStats = workers.map((w: any) => {
       const isCuttingMaster = String(w.role || '').toLowerCase().includes('cutting');
       const wNameNorm = String(w.name || '').trim().toUpperCase();
-      const workerLots = lots.filter((l: any) =>
-        isCuttingMaster
+      const workerLots = lots.filter((l: any) => {
+        if (l.approval_status === 'pending_approval' || l.approval_status === 'rejected') return false;
+        return isCuttingMaster
           ? String(l.master || '').trim().toUpperCase() === wNameNorm
-          : l.worker_id === w.id || String(l.worker_name || '').trim().toUpperCase() === wNameNorm
-      );
+          : l.worker_id === w.id || String(l.worker_name || '').trim().toUpperCase() === wNameNorm;
+      });
 
       const totalGiven = workerLots.reduce(
         (acc: number, l: any) => acc + (Number(l.given_qty ?? l.pieces) || 0),

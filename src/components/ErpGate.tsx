@@ -384,7 +384,15 @@ export default function ErpGate({
           <div className="flex items-center space-x-2 flex-shrink-0">
             <div className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full ${role === 'owner' ? 'bg-amber-400' : 'bg-emerald-400'} animate-pulse`} />
             <span className="font-extrabold text-slate-200 text-[11px] sm:text-xs">
-              {role === 'owner' ? '👑 OWNER' : role === 'contractor' ? '🧵 CONTRACTOR (VIEW ONLY)' : '👔 MANAGER'}
+              {role === 'owner'
+                ? '👑 OWNER'
+                : role === 'contractor'
+                ? '🧵 CONTRACTOR (VIEW ONLY)'
+                : role === 'cutting_master'
+                ? '✂️ CUTTING MASTER'
+                : role === 'warehouse'
+                ? '📦 WAREHOUSE'
+                : '👔 MANAGER'}
             </span>
             <span className="text-slate-500 hidden sm:inline">•</span>
             <span className="text-slate-400 hidden sm:inline">{user?.name}</span>
@@ -404,17 +412,19 @@ export default function ErpGate({
               <span>Production</span>
             </Link>
 
-            <Link
-              href="/dispatch"
-              className={`px-2 sm:px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
-                pageTitle.includes('Dispatch') || pageTitle.includes('Accounts')
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              <Truck className="w-3.5 h-3.5" />
-              <span>Dispatch</span>
-            </Link>
+            {role !== 'contractor' && role !== 'cutting_master' && role !== 'warehouse' && (
+              <Link
+                href="/dispatch"
+                className={`px-2 sm:px-2.5 py-1 rounded-md font-bold transition flex items-center space-x-1 ${
+                  pageTitle.includes('Dispatch') || pageTitle.includes('Accounts')
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>Dispatch</span>
+              </Link>
+            )}
 
             {role === 'owner' && (
               <Link

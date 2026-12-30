@@ -155,7 +155,8 @@ export default function CuttingMasterPortal({ masterName }: Props) {
     }
   };
 
-  const approvedLots = myLots.filter((l) => l.approval_status !== 'rejected');
+  const approvedLots = myLots.filter((l) => !l.approval_status || l.approval_status === 'approved');
+  const pendingCount = myLots.filter((l) => l.approval_status === 'pending_approval').length;
   const totalCutPcs = approvedLots.reduce((s, l) => s + (Number(l.given_qty) || 0), 0);
   const totalEarned = approvedLots.reduce(
     (s, l) => s + (Number(l.given_qty) || 0) * (Number(l.cutting_rate) || 0),
