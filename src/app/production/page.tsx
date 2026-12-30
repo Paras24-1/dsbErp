@@ -656,6 +656,7 @@ export default function ProductionPage() {
 
   // Fabric Stock Modal & Fabric Supplier Payment Modal
   const [fabricSubTab, setFabricSubTab] = useState<'all' | 'register' | 'pending_payment' | 'in_stock' | 'in_transit' | 'gr_register'>('all');
+  const [fabricBatchFilter, setFabricBatchFilter] = useState<'unused' | 'used' | 'all'>('unused');
   const [fabStockStatus, setFabStockStatus] = useState<'received' | 'in_transit'>('received');
   const [fabRegVendorFilter, setFabRegVendorFilter] = useState<string>('ALL');
   const [fabRegDateSort, setFabRegDateSort] = useState<'desc' | 'asc'>('desc');
@@ -5137,26 +5138,78 @@ export default function ProductionPage() {
                 );
               })()}
 
-              {fabrics.length === 0 ? (
-                <div className="rounded-2xl border p-12 bg-white text-center space-y-3" style={{ borderColor: '#e5e7eb' }}>
-                  <Layers className="w-10 h-10 text-indigo-400 mx-auto" />
-                  <div className="text-sm font-bold text-slate-900">No Fabric Stock Added Yet</div>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto">Add a fabric purchase (e.g. 5,000 mtr). When you issue lots and enter meters consumed, remaining stock updates automatically.</p>
-                  {canEdit && (
-                    <button onClick={() => setShowFabricModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
-                      <Plus className="w-4 h-4" /> Add First Fabric Purchase
-                    </button>
-                  )}
-                </div>
-              ) : (
+              {(() => {
+                const isUsedAndSettled = (f: FabricBatch) => {
+                  const rem = Number(f.remaining_mtr) || 0;
+                  const due = (Number(f.total_cost) || 0) - (Number(f.paid_amount) || 0);
+                  return rem <= 0 && due <= 0 && f.stock_status !== 'in_transit';
+                };
+                const unusedBatches = fabrics.filter((f) => !isUsedAndSettled(f));
+                const usedBatches = fabrics.filter(isUsedAndSettled);
+                const visibleBatches =
+                  fabricBatchFilter === 'used'
+                    ? usedBatches
+                    : fabricBatchFilter === 'all'
+                    ? fabrics
+                    : unusedBatches;
+
+                if (fabrics.length === 0) {
+                  return (
+                    <div className="rounded-2xl border p-12 bg-white text-center space-y-3" style={{ borderColor: '#e5e7eb' }}>
+                      <Layers className="w-10 h-10 text-indigo-400 mx-auto" />
+                      <div className="text-sm font-bold text-slate-900">No Fabric Stock Added Yet</div>
+                      <p className="text-xs text-slate-500 max-w-sm mx-auto">Add a fabric purchase (e.g. 5,000 mtr). When you issue lots and enter meters consumed, remaining stock updates automatically.</p>
+                      {canEdit && (
+                        <button onClick={() => setShowFabricModal(true)} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white" style={{ background: 'linear-gradient(135deg,#6366f1,#8b5cf6)' }}>
+                          <Plus className="w-4 h-4" /> Add First Fabric Purchase
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-3">
+                    {/* Unused / Active vs Used Up (0 Left & Paid) toggle */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {([
+                        { id: 'unused' as const, label: `Unused / Active (${unusedBatches.length})` },
+                        { id: 'used' as const, label: `Used & Paid (${usedBatches.length})` },
+                        { id: 'all' as const, label: `All (${fabrics.length})` },
+                      ]).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setFabricBatchFilter(opt.id)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                            fabricBatchFilter === opt.id
+                              ? opt.id === 'used'
+                                ? 'bg-slate-800 text-white border-slate-800'
+                                : 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {visibleBatches.length === 0 ? (
+                      <div className="rounded-2xl border p-8 bg-white text-center text-xs text-slate-400" style={{ borderColor: '#e5e7eb' }}>
+                        {fabricBatchFilter === 'used'
+                          ? 'No fully used & paid fabric batches yet.'
+                          : 'No active fabric batches with stock or balance due.'}
+                      </div>
+                    ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {fabrics.map((f) => {
+                  {visibleBatches.map((f) => {
                     const u = f.unit || 'mtr';
                     const pctLeft = f.purchased_mtr > 0 ? Math.round((f.remaining_mtr / f.purchased_mtr) * 100) : 0;
                     const paid = Number(f.paid_amount) || 0;
                     const due = (Number(f.total_cost) || 0) - paid;
+                    const isEmpty = (Number(f.remaining_mtr) || 0) <= 0;
                     return (
-                      <div key={f.id} className="rounded-2xl border p-5 bg-white space-y-3" style={{ borderColor: '#e5e7eb', borderLeft: `4px solid ${f.remaining_mtr > 0 ? '#10b981' : '#f59e0b'}` }}>
+                      <div key={f.id} className="rounded-2xl border p-5 bg-white space-y-3" style={{ borderColor: '#e5e7eb', borderLeft: `4px solid ${f.remaining_mtr > 0 ? '#10b981' : due > 0 ? '#f59e0b' : '#94a3b8'}` }}>
                         <div className="flex items-start justify-between">
                           <div>
                             <div className="flex items-center gap-2">
@@ -5168,8 +5221,14 @@ export default function ProductionPage() {
                             {f.supplier && <div className="text-xs text-slate-500">Supplier: {f.supplier}</div>}
                           </div>
                           <div className="text-right">
-                            <span className="text-xs font-black px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              {f.remaining_mtr.toLocaleString('en-IN')} {u} in stock
+                            <span className={`text-xs font-black px-2.5 py-1 rounded-full border ${
+                              isEmpty
+                                ? 'bg-slate-100 text-slate-600 border-slate-300'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}>
+                              {isEmpty
+                                ? `0 ${u} · Used Up`
+                                : `${f.remaining_mtr.toLocaleString('en-IN')} ${u} in stock`}
                             </span>
                             {f.rate_per_mtr > 0 && <div className="text-[11px] text-slate-400 mt-1">₹{f.rate_per_mtr}/{u}</div>}
                           </div>
@@ -5245,7 +5304,10 @@ export default function ProductionPage() {
                     );
                   })}
                 </div>
-              )}
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Fabric Supplier Payment History */}
               <div className="rounded-2xl border overflow-hidden bg-white" style={{ borderColor: '#e5e7eb' }}>
