@@ -8,6 +8,12 @@ import RejectionsLedger from '@/components/RejectionsLedger';
 import ApprovalsQueue from '@/components/ApprovalsQueue';
 import CuttingMasterPortal from '@/components/CuttingMasterPortal';
 import WarehousePortal from '@/components/WarehousePortal';
+import {
+  useOwnerNotifications,
+  NotificationBell,
+  LiveAlertPopup,
+  NotificationsSection,
+} from '@/components/OwnerNotifications';
 import { useAuth } from '@/context/AuthContext';
 import {
   Factory, Camera, Upload, CheckCircle2, Search, CreditCard, Send,
@@ -15,7 +21,7 @@ import {
   LayoutGrid, List, BarChart3, Sparkles, Check, X, Bot, Package,
   Store, Menu, IndianRupee, Hash, Gauge, Truck, BookOpen, Wallet,
   ArrowRight, Plus, Users, Calendar, Printer, Shirt, Trash2, Edit3,
-  ShieldCheck, Eye, EyeOff, Download, AlertTriangle, Clock
+  ShieldCheck, Eye, EyeOff, Download, AlertTriangle, Clock, Bell
 } from 'lucide-react';
 
 interface LotRow {
@@ -231,6 +237,7 @@ const NAV_ITEMS = [
   { id: 'rejections', label: 'Rejections', icon: AlertTriangle },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
   { id: 'approvals', label: 'Approvals', icon: CheckCircle2, ownerOnly: true },
+  { id: 'notifications', label: 'Notifications', icon: Bell, ownerOnly: true },
   { id: 'users', label: 'Users & Access', icon: ShieldCheck, ownerOnly: true },
   { id: 'audit', label: 'Activity & Trash', icon: Clock, ownerOnly: true },
 ];
@@ -246,8 +253,9 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; 
 export default function ProductionPage() {
   const { role, user, canEdit, canDelete, canPay } = useAuth();
   const isContractor = role === 'contractor';
+  const ownerNotifs = useOwnerNotifications(role === 'owner');
   const [activeView, setActiveView] = useState<
-    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'color_avg' | 'rejections' | 'assistant' | 'approvals' | 'users' | 'audit'
+    'overview' | 'list' | 'lot_register' | 'kanban' | 'scanner' | 'wages' | 'daybook' | 'fabric' | 'warehouse' | 'products' | 'analytics' | 'color_avg' | 'rejections' | 'assistant' | 'approvals' | 'notifications' | 'users' | 'audit'
   >('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -2592,6 +2600,7 @@ export default function ProductionPage() {
     rejections: { title: 'Rejections & Alterations Account', subtitle: 'Consolidated pool of rejected pcs, Master repair batches & panel/part swaps' },
     assistant: { title: 'AI Job-Work Assistant', subtitle: 'Ask anything about contractors, pending pcs & payments' },
     approvals: { title: 'Pending Approval Queue (Owner Only)', subtitle: 'Approve Cutting Master entries & Warehouse receive entries' },
+    notifications: { title: 'Notifications & Live Alerts (Owner Only)', subtitle: `${ownerNotifs.unreadCount} unread · ${ownerNotifs.pendingApprovals} waiting for approval` },
     users: { title: 'Users & Access Control (Owner Only)', subtitle: `${erpUsers.length} users · Manage PINs, roles, Edit & Delete permissions` },
     audit: { title: 'Activity Log & Trash (Owner Only)', subtitle: `${auditLogs.length} logged actions · ${trashItems.length} soft-deleted items recoverable` },
   };
@@ -2625,6 +2634,15 @@ export default function ProductionPage() {
             <CheckCircle2 className="w-4 h-4" />
             {toast}
           </div>
+        )}
+
+        {/* Live Owner Activity Alert Popup */}
+        {role === 'owner' && (
+          <LiveAlertPopup
+            entry={ownerNotifs.popupAlert}
+            onDismiss={ownerNotifs.dismissPopup}
+            onOpenNotifications={() => setActiveView('notifications')}
+          />
         )}
 
         {/* Floating Undo Last Delete Banner */}
@@ -2793,6 +2811,19 @@ export default function ProductionPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
+              {role === 'owner' && (
+                <NotificationBell
+                  logs={ownerNotifs.logs}
+                  pendingApprovals={ownerNotifs.pendingApprovals}
+                  unreadCount={ownerNotifs.unreadCount}
+                  soundEnabled={ownerNotifs.soundEnabled}
+                  isUnread={ownerNotifs.isUnread}
+                  onMarkAllRead={ownerNotifs.markAllRead}
+                  onToggleSound={ownerNotifs.toggleSound}
+                  onOpenAll={() => setActiveView('notifications')}
+                  onOpenApprovals={() => setActiveView('approvals')}
+                />
+              )}
               <div className="hidden lg:flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: '#fffbeb', color: '#d97706', border: '1px solid #fde68a' }}>
                 <Package className="w-3.5 h-3.5" />
                 {totalPendingPcs.toLocaleString('en-IN')} pcs {isContractor ? 'pending' : 'with contractors'}
@@ -5696,6 +5727,21 @@ export default function ProductionPage() {
           ══════════════════════════════════════════════════════════════════ */}
           {!loading && activeView === 'color_avg' && (
             <ColorAvgCalculator />
+          )}
+
+          {!loading && activeView === 'notifications' && role === 'owner' && (
+            <NotificationsSection
+              logs={ownerNotifs.logs}
+              pendingApprovals={ownerNotifs.pendingApprovals}
+              unreadCount={ownerNotifs.unreadCount}
+              soundEnabled={ownerNotifs.soundEnabled}
+              loading={ownerNotifs.loading}
+              isUnread={ownerNotifs.isUnread}
+              onMarkAllRead={ownerNotifs.markAllRead}
+              onToggleSound={ownerNotifs.toggleSound}
+              onRefresh={ownerNotifs.refresh}
+              onOpenApprovals={() => setActiveView('approvals')}
+            />
           )}
 
           {!loading && activeView === 'approvals' && role === 'owner' && (
