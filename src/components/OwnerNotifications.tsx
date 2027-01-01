@@ -18,7 +18,9 @@ import {
   Volume2,
   VolumeX,
   AlertTriangle,
+  Megaphone,
 } from 'lucide-react';
+import { OwnerBroadcastPanel } from '@/components/BroadcastNotices';
 
 export interface NotificationLogEntry {
   id: string;
@@ -449,6 +451,8 @@ export function NotificationsSection({
   onToggleSound,
   onRefresh,
   onOpenApprovals,
+  contractors = [],
+  lots = [],
 }: {
   logs: NotificationLogEntry[];
   pendingApprovals: number;
@@ -460,9 +464,30 @@ export function NotificationsSection({
   onToggleSound: () => void;
   onRefresh: () => void;
   onOpenApprovals: () => void;
+  contractors?: any[];
+  lots?: any[];
 }) {
+  const [sectionTab, setSectionTab] = useState<'alerts' | 'broadcast'>('alerts');
   const [filter, setFilter] = useState<'all' | 'unread' | 'cutting_master' | 'warehouse' | 'payment' | 'delete'>('all');
   const [query, setQuery] = useState('');
+
+  const pendingByContractor = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const l of lots || []) {
+      if (l.deleted || l.approval_status === 'pending_approval' || l.approval_status === 'rejected') continue;
+      const status = String(l.status || '').trim().toLowerCase();
+      if (status === 'unassigned') continue;
+      const c = String(l.contractor || '').trim().toLowerCase();
+      if (!c || c === 'unassigned') continue;
+      const given = Number(l.given_qty ?? l.pieces) || 0;
+      const rec = Number(l.received_qty ?? 0) || 0;
+      const rej = Number(l.rejection_qty ?? 0) || 0;
+      const sh = Number(l.shortage_qty ?? 0) || 0;
+      const pending = Math.max(0, given - (rec + rej + sh));
+      if (pending > 0) map[c] = (map[c] || 0) + pending;
+    }
+    return map;
+  }, [lots]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -484,6 +509,39 @@ export function NotificationsSection({
 
   return (
     <div className="px-4 sm:px-6 pb-10 pt-4 space-y-4">
+      {/* Sub-Tab Switch: Activity Alerts vs Broadcast Notice */}
+      <div className="inline-flex rounded-2xl border bg-white p-1 gap-1" style={{ borderColor: '#e5e7eb' }}>
+        <button
+          type="button"
+          onClick={() => setSectionTab('alerts')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+            sectionTab === 'alerts' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Bell className="w-3.5 h-3.5" />
+          Activity Alerts
+          {unreadCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-black leading-none">
+              {unreadCount}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSectionTab('broadcast')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition ${
+            sectionTab === 'broadcast' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          <Megaphone className="w-3.5 h-3.5" />
+          Broadcast Notice
+        </button>
+      </div>
+
+      {sectionTab === 'broadcast' ? (
+        <OwnerBroadcastPanel contractors={contractors} pendingByContractor={pendingByContractor} />
+      ) : (
+        <>
       {/* Header Controls */}
       <div className="rounded-2xl border bg-white p-4 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: '#e5e7eb' }}>
         <div className="flex items-center gap-3">
@@ -644,6 +702,8 @@ export function NotificationsSection({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

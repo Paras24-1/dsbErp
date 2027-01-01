@@ -14,6 +14,7 @@ import {
   LiveAlertPopup,
   NotificationsSection,
 } from '@/components/OwnerNotifications';
+import { InAppNoticeReceiver } from '@/components/BroadcastNotices';
 import { useAuth } from '@/context/AuthContext';
 import {
   Factory, Camera, Upload, CheckCircle2, Search, CreditCard, Send,
@@ -2611,6 +2612,7 @@ export default function ProductionPage() {
   if (role === 'cutting_master') {
     return (
       <ErpGate pageTitle="Cutting Master Portal" pageSubtitle="Cut Entry & Private Ledger" requiredRole="manager">
+        <InAppNoticeReceiver enabled={true} />
         <CuttingMasterPortal masterName={user?.name || 'Master'} />
       </ErpGate>
     );
@@ -2618,6 +2620,7 @@ export default function ProductionPage() {
   if (role === 'warehouse') {
     return (
       <ErpGate pageTitle="Warehouse Receive Portal" pageSubtitle="Receive Stock → Pending Approval Queue" requiredRole="manager">
+        <InAppNoticeReceiver enabled={true} />
         <WarehousePortal staffName={user?.name || 'Warehouse Staff'} />
       </ErpGate>
     );
@@ -2626,6 +2629,8 @@ export default function ProductionPage() {
   return (
     <ErpGate pageTitle="Job-Work & Contractor ERP" pageSubtitle="Contractor Tracking, Given vs Received & Payments" requiredRole="manager">
       <div className="flex h-screen overflow-hidden" style={{ background: '#F0F2F7', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        {/* In-App Broadcast Notices for non-owner users */}
+        {role !== 'owner' && <InAppNoticeReceiver enabled={true} />}
 
         {/* Toast */}
         {toast && (
@@ -5741,6 +5746,8 @@ export default function ProductionPage() {
               onToggleSound={ownerNotifs.toggleSound}
               onRefresh={ownerNotifs.refresh}
               onOpenApprovals={() => setActiveView('approvals')}
+              contractors={contractors}
+              lots={lots}
             />
           )}
 
